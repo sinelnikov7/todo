@@ -1,14 +1,20 @@
+import os
+
 import jwt
 from fastapi.staticfiles import StaticFiles
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
 
-from infrastructure.database.database import async_session
+from infrastructure.database.database import engine, get_session, metadata
+from application.models.model_user import User
+from application.models.model_shedule import Shedule
+from application.models.model_task import Task
 from presentation.router_user import auth_router
 from presentation.router_shedule import shedule_router
 from presentation.router_task import task_router
-from config import HOST, SECRET, templates
+from config import DB_NAME, DB_USER, HOST, PREVIEW, SECRET, templates
 
 
 class RevalidatedStaticFiles(StaticFiles):
@@ -26,9 +32,21 @@ app.include_router(shedule_router)
 app.include_router(task_router)
 
 
-async def get_session() -> AsyncSession:
-    async with async_session() as session:
-        yield session
+@app.on_event("startup")
+async def init_preview():
+    if PREVIEW:
+        if not DB_NAME or not DB_NAME.startswith("todo_preview_") or DB_USER != DB_NAME:
+            raise RuntimeError("Preview requires a dedicated database and role")
+        async with engine.begin() as conn:
+            await conn.run_sync(metadata.create_all)
+
+
+@app.get("/healthz", include_in_schema=False)
+async def health(session: AsyncSession = Depends(get_session)):
+    # Verify the schema and connection without reading any user data.
+    await session.execute(select(User, Shedule, Task).select_from(User)
+                          .join(Shedule).join(Task).limit(0))
+    return {"status": "ok", "revision": os.getenv("TODO_REVISION", "local")}
 
 
 @app.get("/", response_class=HTMLResponse)

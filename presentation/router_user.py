@@ -1,7 +1,7 @@
 from typing import Annotated, Union, List
 from fastapi import Request, Depends, Form, APIRouter, Header
 from sqlalchemy.ext.asyncio import AsyncSession
-from fastapi.templating import Jinja2Templates
+from config import templates
 from fastapi.responses import HTMLResponse
 
 from infrastructure.database.database import get_session
@@ -14,7 +14,6 @@ auth_router = APIRouter(
     prefix="/auth",
     tags=["Auth"]
 )
-templates = Jinja2Templates(directory="templates/")
 
 
 @auth_router.post("/registration", response_class=HTMLResponse)

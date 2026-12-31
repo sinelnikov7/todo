@@ -10,6 +10,7 @@
     {% block head %}{% endblock %}
 </head>
 <body>
+{% if preview %}<aside class="preview">{{ preview }} · Тестовый стенд · Используйте тестовые данные</aside>{% endif %}
 <main class="{% block card_class %}{% endblock %}">
     <div class="banner-track">
         <header>

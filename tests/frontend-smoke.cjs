@@ -226,6 +226,7 @@ async function test() {
 const server = http.createServer((req, res) => {
     if (req.url === '/') {
         const html = fs.readFileSync('templates/index.html', 'utf8')
+            .replace(/{% if preview %}.*?{% endif %}/g, '')
         res.setHeader('Content-Type', 'text/html; charset=utf-8')
         return res.end(html.replace('<script type="module" src="/static/js/main.js"></script>', '')
             .replace('</body>', '<script>(' + test.toString() + ')()</script></body>'))

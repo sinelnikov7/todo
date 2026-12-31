@@ -1,0 +1,10 @@
+[Unit]
+Description=Check ToDo GitHub deployments
+
+[Timer]
+OnBootSec=45s
+OnUnitInactiveSec=80s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

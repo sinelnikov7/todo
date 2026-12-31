@@ -10,6 +10,7 @@
     <script type="module" src="/static/js/main.js"></script>
 </head>
 <body>
+{% if preview %}<aside class="preview">{{ preview }} · Тестовый стенд</aside>{% endif %}
 <header class="header">
     <div class="wrap header-inner">
         <a class="brand" href="/"><img src="/static/img/logo.svg" alt="" width="38" height="38">ToDo</a>

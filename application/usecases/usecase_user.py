@@ -10,7 +10,7 @@ from application.services.service_user import ServiceUser
 from application.shemas.shema_user import UserProfile, UserSchema
 from application.support.decorators import is_authorizated_api
 from application.support.support_functions import get_user_id
-from config import SECRET, HOST, templates
+from config import SECRET, HOST, templates, PREVIEW
 from infrastructure.celery.worker import send_code, send_code_staff
 
 user = ServiceUser()
@@ -24,9 +24,12 @@ async def registration_admin(request, name: str, surname: str, email: str, passw
         user_id = await user.create_admin(name, surname, email, password, date, session,
                                           number)  # Создание нового пользователя суперадмина
         token = jwt.encode({"user_id": user_id, "status": False}, SECRET, algorithm="HS256")
-        template_response = templates.TemplateResponse('get_password.html', context={'request': request})
+        template_response = templates.TemplateResponse('get_password.html', context={
+            'request': request, 'preview_code': number if PREVIEW else None
+        })
         template_response.set_cookie(key='access-token', value=token)
-        send_code(email, name, surname, number)
+        if not PREVIEW:
+            send_code(email, name, surname, number)
         return template_response
     except IntegrityError:
         return templates.TemplateResponse('login.html', context={'request': request,

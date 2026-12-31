@@ -1,0 +1,150 @@
+name: ToDo CI/CD
+
+on:
+  push:
+    branches: [main, 'release-*']
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review, closed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: todo-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    if: github.event.action != 'closed' && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:14-alpine
+        env:
+          POSTGRES_USER: todo
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: todo_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U todo -d todo_test"
+          --health-interval 3s --health-timeout 3s --health-retries 10
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: '5432'
+      DB_USER: todo
+      DB_PASS: ci-only
+      DB_NAME: unused
+      DB_TEST: todo_test
+      SECRET: test-only-not-used-for-deployment
+      HOST: http://test/
+      EMAIL_SENDER: tests@example.invalid
+      EMAIL_PASSWORD: unused
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.10'
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Dependencies
+        run: |
+          python -m pip install -r requirements-ci.txt
+          python -m pip check
+      - name: Validate release name
+        if: github.event_name != 'pull_request' && github.ref_name != 'main'
+        run: |
+          [[ "$GITHUB_REF_TYPE" == branch && "$GITHUB_REF_NAME" =~ ^release-[0-9]{1,6}(\.[0-9]{1,6}){0,2}$ ]]
+      - name: API and deployment tests
+        run: python -m pytest -q
+      - name: Mobile and desktop smoke tests
+        run: |
+          node tests/frontend-smoke.cjs "$(command -v google-chrome)" 658
+          node tests/frontend-smoke.cjs "$(command -v google-chrome)" 1366
+
+  preview:
+    needs: checks
+    if: github.event_name != 'pull_request' && startsWith(github.ref, 'refs/heads/release-')
+    permissions:
+      deployments: write
+      contents: read
+    uses: ./.github/workflows/deploy.yml
+    with:
+      branch: ${{ github.ref_name }}
+      revision: ${{ github.sha }}
+
+  merge:
+    needs: checks
+    if: >-
+      github.event_name == 'pull_request' && !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.head_ref, 'release-')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: read
+    outputs:
+      revision: ${{ steps.merge.outputs.revision }}
+    steps:
+      - name: Wait for the tested preview, then merge the exact PR head
+        id: merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_HEAD_REF" =~ ^release-[0-9]{1,6}(\.[0-9]{1,6}){0,2}$ ]]
+          url="https://${GITHUB_HEAD_REF//./-}.molo-todo.ru/healthz"
+          for attempt in {1..60}; do
+            if curl -fs --max-time 5 "$url" | jq -e --arg sha "$HEAD_SHA" '.status=="ok" and .revision==$sha' >/dev/null; then
+              break
+            fi
+            if [[ "$attempt" == 60 ]]; then echo "Preview unavailable at $HEAD_SHA"; exit 1; fi
+            sleep 10
+          done
+          repo="repos/$GITHUB_REPOSITORY"
+          gh api "$repo/pulls/$PR" | jq -e --arg sha "$HEAD_SHA" --arg base "$BASE_SHA" \
+            '.state=="open" and (.draft|not) and .head.sha==$sha and .base.sha==$base and .base.ref=="main"'
+          tested=$(gh api "$repo/git/commits/$GITHUB_SHA" --jq .tree.sha)
+          merged=$(gh api -X PUT "$repo/pulls/$PR/merge" -f sha="$HEAD_SHA" -f merge_method=merge --jq 'select(.merged) | .sha')
+          [[ "$merged" =~ ^[0-9a-f]{40}$ ]]
+          # A new base between the final check and merge must never be deployed untested.
+          [[ "$(gh api "$repo/git/commits/$merged" --jq .tree.sha)" == "$tested" ]]
+          echo "revision=$merged" >> "$GITHUB_OUTPUT"
+
+  production:
+    needs: [checks, merge]
+    # The merge uses GITHUB_TOKEN and does not trigger a second push workflow.
+    if: >-
+      always() && !cancelled() && needs.checks.result == 'success' &&
+      (needs.merge.result == 'success' || (github.event_name != 'pull_request' && github.ref == 'refs/heads/main'))
+    permissions:
+      deployments: write
+      contents: read
+    uses: ./.github/workflows/deploy.yml
+    with:
+      branch: main
+      revision: ${{ needs.merge.outputs.revision || github.sha }}
+
+  stop-preview:
+    needs: [production, merge]
+    if: >-
+      always() && !cancelled() && github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.head_ref, 'release-') &&
+      (github.event.action == 'closed' || (needs.merge.result == 'success' && needs.production.result == 'success'))
+    permissions:
+      deployments: write
+      contents: read
+    uses: ./.github/workflows/deploy.yml
+    with:
+      branch: ${{ github.head_ref }}
+      revision: ${{ github.event.pull_request.head.sha }}
+      stop: true
