@@ -46,6 +46,24 @@ def branch_heads():
     return heads
 
 
+def github(path):
+    request = Request(f"https://api.github.com/repos/{REPO}/{path}",
+                      headers={"Accept": "application/vnd.github+json", "User-Agent": "todo-cd"})
+    with urlopen(request, timeout=15) as result:
+        return json.load(result)
+
+
+def still_requested(item):
+    # A cancelled or failed Actions job must not initiate a late deployment.
+    statuses = github(f"deployments/{item['id']}/statuses?per_page=1")
+    if not statuses:
+        raise RuntimeError("Deployment job has not started yet")
+    latest = statuses[0]
+    return (latest["state"] == "in_progress" and
+            latest["creator"]["login"] == "github-actions[bot]" and
+            latest["log_url"].startswith(f"https://github.com/{REPO}/actions/runs/"))
+
+
 def requests(deployments, heads, cursor, now):
     """Use only the latest request per branch and reject stale/forged metadata."""
     latest = {}
@@ -91,10 +109,10 @@ def checkout(branch, sha, dest):
             file.chmod(0o755 if file.is_dir() else 0o644)
 
 
-def sql(statement):
+def sql(statement, database="postgres"):
     # The postgres admin password and preview credentials never appear in argv.
     return run("docker", "exec", "-i", "pg_container", "sh", "-ec",
-               'exec psql -X -v ON_ERROR_STOP=1 -Atq -U "$POSTGRES_USER" -d postgres',
+               'exec psql -X -v ON_ERROR_STOP=1 -Atq -U "$POSTGRES_USER" -d "$1"', "psql", database,
                stdin=statement + "\n")
 
 
@@ -117,8 +135,10 @@ def prepare_preview(branch):
     if not sql(f"SELECT 1 FROM pg_roles WHERE rolname='{name}'"):
         sql(f"CREATE ROLE {name} LOGIN PASSWORD '{password}' CONNECTION LIMIT 8;")
     if not sql(f"SELECT 1 FROM pg_database WHERE datname='{name}'"):
-        sql(f"CREATE DATABASE {name} OWNER {name};")
+        sql(f"CREATE DATABASE {name};")
     sql(f"REVOKE ALL ON DATABASE {name} FROM PUBLIC; GRANT CONNECT ON DATABASE {name} TO {name};")
+    # PostgreSQL puts the role's own schema first on the default search path.
+    sql(f"CREATE SCHEMA IF NOT EXISTS {name}; GRANT USAGE, CREATE ON SCHEMA {name} TO {name};", name)
     return (f"DB_USER={name}\nDB_NAME={name}\nDB_PASS={password}\nDB_HOST=127.0.0.1\n"
             f"DB_PORT=54321\nSECRET={credentials['secret']}\nTODO_PREVIEW={branch}\n")
 
@@ -175,7 +195,7 @@ def verify(url, sha):
                 health = json.load(response)
             if health == {"status": "ok", "revision": sha}:
                 with urlopen(url, timeout=3) as home, urlopen(url + "static/js/main.js", timeout=3) as js:
-                    if b"login.js" in home.read() and js.status == 200:
+                    if home.headers.get_content_type() == "text/html" and js.status == 200:
                         return
         except (OSError, ValueError):
             pass
@@ -225,7 +245,7 @@ def stop(branch, active):
             archive = STATE / f"{db}-{int(time.time())}.dump"
             with archive.open("xb") as output:
                 subprocess.run(["docker", "exec", "pg_container", "sh", "-ec",
-                                'exec pg_dump -Fc -U "$POSTGRES_USER" -d "$1"', "backup", db],
+                                'exec pg_dump -Fc -U "$1" -d "$1"', "backup", db],
                                check=True, stdout=output, timeout=60)
         sql(f"DROP DATABASE IF EXISTS {db} WITH (FORCE);")
         sql(f"DROP ROLE IF EXISTS {db};")
@@ -252,7 +272,11 @@ def deploy(branch, item, active):
     try:
         checkout(branch, sha, RELEASES / instance)
         if branch == "main":
-            env = Path("/home/todo/.env").read_text() + "\nTODO_PREVIEW=\n"
+            keys = {"DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASS", "SECRET",
+                    "EMAIL_SENDER", "EMAIL_PASSWORD"}
+            lines = Path("/home/todo/.env").read_text().splitlines()
+            env = "".join(line + "\n" for line in lines if line.partition("=")[0].strip() in keys)
+            env += "TODO_PREVIEW=\n"
         else:
             env = prepare_preview(branch)
             dropin = Path("/etc/systemd/system") / f"{unit}.d"
@@ -289,10 +313,7 @@ def reconcile():
         active = {p.stem: json.loads(p.read_text()) for p in STATE.glob("*.json")}
         cursor = STATE / "last-id"
         last = int(cursor.read_text()) if cursor.is_file() else 0
-        request = Request(f"https://api.github.com/repos/{REPO}/deployments?per_page=100",
-                          headers={"Accept": "application/vnd.github+json", "User-Agent": "todo-cd"})
-        with urlopen(request, timeout=15) as result:
-            items = json.load(result)
+        items = github("deployments?per_page=100")
         heads = branch_heads()
         for branch in set(active) - set(heads) - {"main"}:
             stop(branch, active)
@@ -301,6 +322,8 @@ def reconcile():
         failed = False
         for branch, item in pending.items():
             try:
+                if not still_requested(item):
+                    continue
                 if item["task"] == "todo-stop":
                     stop(branch, active)
                 else:

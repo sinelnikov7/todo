@@ -40,6 +40,35 @@ def test_preview_isolation():
     assert cd.domain("main") == "molo-todo.ru"
 
 
+def test_deployment_must_be_in_progress(monkeypatch):
+    status = {"creator": {"login": "github-actions[bot]"}, "state": "in_progress",
+              "log_url": "https://github.com/sinelnikov7/todo/actions/runs/42"}
+    monkeypatch.setattr(cd, "github", lambda path: [status])
+    assert cd.still_requested(event())
+    status["state"] = "failure"
+    assert not cd.still_requested(event())
+    status.update(state="in_progress", log_url="https://example.org/actions/runs/42")
+    assert not cd.still_requested(event())
+
+
+def test_isolated_preview_database(monkeypatch, tmp_path):
+    monkeypatch.setattr(cd, "CONFIG", tmp_path)
+    calls = []
+
+    def sql(statement, database="postgres"):
+        calls.append((statement, database))
+        return ""
+
+    monkeypatch.setattr(cd, "sql", sql)
+    result = cd.prepare_preview("release-0.0.1")
+    name = "todo_preview_0_0_1"
+    assert f"DB_NAME={name}\n" in result and f"DB_USER={name}\n" in result
+    assert (f"CREATE DATABASE {name};", "postgres") in calls
+    assert calls[-1][1] == name
+    assert "CREATE SCHEMA" in calls[-1][0]
+    assert "EMAIL_PASSWORD" not in result
+
+
 def test_failed_external_check_restores_nginx(monkeypatch, tmp_path):
     reload = Mock()
     monkeypatch.setattr(cd, "reload_nginx", reload)
