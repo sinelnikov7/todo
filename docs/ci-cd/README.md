@@ -6,7 +6,7 @@
 
 > **Если проект уже есть**, начни с [карты переноса](#adapt). Сгенерируй пример в соседней папке. Команды установки рассчитаны на пустой VPS с одним проектом. На сервере с работающими сайтами сначала раздели пути, порты и имена служб и сделай резервные копии.
 
-[1. Принцип работы](#flow) · [2. Репозиторий](#repo) · [3. DNS и VPS](#server) · [4. PostgreSQL](#database) · [5. SSH и секреты](#secrets) · [6. HTTPS](#https) · [7. Автодеплой](#systemd) · [8. Первый запуск](#first) · [9. Стенд и PR](#preview) · [10. Перенос](#adapt) · [11. Диагностика](#help)
+[1. Принцип работы](#flow) · [2. Репозиторий](#repo) · [Настройки Actions](#actions) · [3. DNS и VPS](#server) · [4. PostgreSQL](#database) · [5. SSH и секреты](#secrets) · [6. Nginx и HTTPS](#https) · [7. Автодеплой](#systemd) · [8. Первый запуск](#first) · [9. Стенд и PR](#preview) · [10. Перенос](#adapt) · [11. Диагностика](#help)
 
 <a id="flow"></a>
 ## 1. Как связаны GitHub и сервер
@@ -79,6 +79,401 @@ git rev-parse HEAD
 | `ops/ship-*.conf`, `*.service`, `*.timer` | Настройки Nginx, веб-процесса и таймера |
 
 В **Settings → General → Pull Requests** включи **Allow merge commits**. Сценарий вызывает GitHub API с методом `merge`. Если правила ветки требуют ревью, сначала получи его. Оставь защиту ветки включённой. [Настройка способа слияния](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/configuring-commit-merging-for-pull-requests).
+
+<a id="actions"></a>
+
+### Настройки GitHub Actions в интерфейсе
+
+Открой свой репозиторий на GitHub. Кнопка **Settings** доступна администраторам. В левом меню выбери **Actions → General**. После изменения параметров нажми **Save** под соответствующей группой.
+
+| Что увидишь | Что выбрать для этого проекта | Зачем |
+| --- | --- | --- |
+| **Actions permissions** | Разреши действия GitHub. В режиме **Allow OWNER, and select non-OWNER, actions and reusable workflows** отметь **Allow actions created by GitHub** | Проверки используют `actions/checkout` и `actions/setup-python`. Второй workflow берётся из этого же репозитория |
+| **Require actions to be pinned to a full-length commit SHA**, если доступно | Можно оставить включённым | Оба внешних действия в шаблоне закреплены полным SHA. Комментарий рядом показывает версию |
+| **Workflow permissions** | **Read repository contents and packages permissions** | По умолчанию достаточно чтения. Каждое задание запрашивает нужные права в YAML |
+| **Allow GitHub Actions to create and approve pull requests** | Оставь выключенным | PR открываешь ты. Скрипт проверяет уже открытый PR и вызывает операцию слияния. Обязательное одобрение даёт ревьюер |
+| Запуски из форков | Оставь ограничения для недоверенного кода. Не передавай секреты и токены с записью в форки | В этом шаблоне автослияние предусмотрено только для релизных веток того же репозитория |
+
+Политика организации может ограничить доступные варианты. Если GitHub блокирует конкретное действие, проверь его имя в журнале задания и разрешения организации. [Настройки GitHub Actions](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository).
+
+В **Settings → Environments** позже создашь `production` с доступом из `main` и четырьмя секретами из шага 5. **Settings → Secrets and variables → Actions** для этого примера заполнять не требуется. Токен `GITHUB_TOKEN` GitHub выдаёт на время задания. Персональный токен для этого сценария создавать не нужно.
+
+В **Settings → General → Pull Requests** опция **Allow auto-merge** для этого сценария необязательна. Слияние выполняет задание `merge` через API после успешных проверок. Если установлена обязательная проверка, выбирай `checks`, которая запускается на PR. Требование успешного `production` до слияния заблокирует PR, ведь это задание запускается уже в `main`.
+
+### Как читать release.yml
+
+Сохраняй файлы в `.github/workflows/` от корня своего проекта. Первый файл определяет события, второй публикует запрос на развёртывание или остановку. Генератор записывает оба файла. Если настраиваешь вручную, полные версии можно раскрыть ниже.
+
+**События.** Верхняя часть `release.yml` определяет, когда GitHub начнёт работу.
+
+```yaml
+name: Ship CI/CD
+
+on:
+  push:
+    branches: [main, 'release-*']
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review, closed]
+  workflow_dispatch:
+```
+
+- `push.branches` проверяет ветку, в которую отправили коммит. Маска ловит и `release-demo`, но дальше проверка имени пропустит только числовой релиз.
+- `pull_request.branches` задаёт целевую ветку PR. `synchronize` возникает при обновлении кода, `ready_for_review` — при выходе из Draft, `closed` позволяет убрать стенд.
+- `workflow_dispatch` добавляет ручной запуск. Его также вызывает задание автоматического слияния, чтобы опубликовать новый коммит `main`.
+- `concurrency` объединяет запуски по PR или ветке. Новый push в одну релизную ветку отменяет её предыдущий незавершённый запуск.
+
+**Задание стенда.** Этот блок связывает проверку кода с публикацией.
+
+```yaml
+  preview:
+    needs: checks
+    if: github.event_name != 'pull_request' && startsWith(github.ref, 'refs/heads/release-')
+    permissions:
+      deployments: write
+      contents: read
+    uses: ./.github/workflows/deploy.yml
+    with:
+      branch: ${{ github.ref_name }}
+      revision: ${{ github.sha }}
+```
+
+`needs: checks` требует успешной проверки. `if` ограничивает запуск релизной веткой вне события PR. `uses` указывает путь к локальному workflow. В `with` передаются короткое имя ветки и полный SHA. Например, при push в `release-002` значением `branch` будет `release-002`, а `revision` можно сверить командой `git rev-parse HEAD`.
+
+| Задание | Что выполняет | Разрешения токена |
+| --- | --- | --- |
+| `checks` | На чистом runner Ubuntu поднимает контейнер БД, ставит Python, зависимости и выполняет тесты | `contents: read` для получения кода |
+| `preview` и `production` | Вызывают `deploy.yml` с нужным коммитом | `contents: read` для проверки ветки, `deployments: write` для заявок и статусов |
+| `merge` | Сверяет открытый PR и версию стенда, выполняет merge и запускает проверку `main` | `pull-requests: read`, `contents: write` и `actions: write` соответственно |
+| `production-config` | Читает разрешённые Environment Secrets и доставляет настройки на VPS по SSH | `permissions: {}`. Токен API этому заданию не нужен |
+| `stop-preview` | Вызывает тот же `deploy.yml` с `stop: true` | `contents: read`, `deployments: write` |
+
+Если используешь дополнительные тесты, вставляй шаги в `checks.steps` после установки зависимостей. Команды `run` выполняются на временной машине GitHub. Скопируй в CI команды, которые проходят локально с чистой тестовой БД. [Синтаксис workflow](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax).
+
+<details>
+<summary>Полный файл .github/workflows/release.yml</summary>
+
+```yaml
+name: Ship CI/CD
+
+on:
+  push:
+    branches: [main, 'release-*']
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review, closed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ship-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release-') }}
+
+jobs:
+  checks:
+    if: github.event.action != 'closed' && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ship
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: ship_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U ship -d ship_test"
+          --health-interval 3s --health-timeout 3s --health-retries 10
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: '5432'
+      DB_USER: ship
+      DB_PASS: ci-only
+      DB_NAME: ship_test
+      APP_SECRET: ci-only
+      SHIP_REVISION: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Dependencies
+        run: |
+          python -m pip install -r requirements-ci.txt
+          python -m pip check
+      - name: Validate release name
+        if: github.event_name != 'pull_request' && github.ref_name != 'main'
+        run: |
+          [[ "$GITHUB_REF_TYPE" == branch && "$GITHUB_REF_NAME" =~ ^release-[0-9]{1,6}(\.[0-9]{1,6}){0,2}$ ]]
+      - name: Check HTTP and PostgreSQL
+        run: python -m pytest -q checks/smoke.py
+
+  preview:
+    needs: checks
+    if: github.event_name != 'pull_request' && startsWith(github.ref, 'refs/heads/release-')
+    permissions:
+      deployments: write
+      contents: read
+    uses: ./.github/workflows/deploy.yml
+    with:
+      branch: ${{ github.ref_name }}
+      revision: ${{ github.sha }}
+
+  merge:
+    needs: checks
+    if: >-
+      github.event_name == 'pull_request' && !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.head_ref, 'release-')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    permissions:
+      contents: write
+      pull-requests: read
+      actions: write
+    steps:
+      - name: Wait for the tested preview, then merge the exact PR head
+        id: merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_HEAD_REF" =~ ^release-[0-9]{1,6}(\.[0-9]{1,6}){0,2}$ ]]
+          url="https://${GITHUB_HEAD_REF//./-}.app.example.com/healthz"
+          for attempt in {1..60}; do
+            if curl -fs --max-time 5 "$url" | jq -e --arg sha "$HEAD_SHA" '.status=="ok" and .revision==$sha' >/dev/null; then
+              break
+            fi
+            if [[ "$attempt" == 60 ]]; then echo "Preview unavailable at $HEAD_SHA"; exit 1; fi
+            sleep 10
+          done
+          repo="repos/$GITHUB_REPOSITORY"
+          gh api "$repo/pulls/$PR" | jq -e --arg sha "$HEAD_SHA" --arg base "$BASE_SHA" \
+            '.state=="open" and (.draft|not) and .head.sha==$sha and .base.sha==$base and .base.ref=="main"'
+          tested=$(gh api "$repo/git/commits/$GITHUB_SHA" --jq .tree.sha)
+          merged=$(gh api -X PUT "$repo/pulls/$PR/merge" -f sha="$HEAD_SHA" -f merge_method=merge --jq 'select(.merged) | .sha')
+          [[ "$merged" =~ ^[0-9a-f]{40}$ ]]
+          # A new base between the final check and merge must never be deployed untested.
+          [[ "$(gh api "$repo/git/commits/$merged" --jq .tree.sha)" == "$tested" ]]
+          # A merge by GITHUB_TOKEN does not fire push. Start a fresh run on
+          # main so the PR job can never receive production environment secrets.
+          for attempt in {1..5}; do
+            if gh api -X POST "$repo/actions/workflows/release.yml/dispatches" -f ref=main --silent; then break; fi
+            if [[ "$attempt" == 5 ]]; then exit 1; fi
+            sleep 5
+          done
+          for attempt in {1..75}; do
+            if curl -fs --max-time 4 https://app.example.com/healthz | jq -e --arg sha "$merged" '.status=="ok" and .revision==$sha' >/dev/null; then exit 0; fi
+            sleep 10
+          done
+          echo "::error::Merged, but production has not confirmed $merged"
+          exit 1
+
+  production-config:
+    needs: checks
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    environment: production
+    permissions: {}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Send runtime settings to the restricted receiver
+        env:
+          DEPLOY_KEY: ${{ secrets.SHIP_CONFIG_KEY }}
+          KNOWN_HOSTS: ${{ secrets.SHIP_KNOWN_HOSTS }}
+          DB_PASS: ${{ secrets.DB_PASS }}
+          APP_SECRET: ${{ secrets.APP_SECRET }}
+        run: |
+          set -euo pipefail
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -f "$dir/key" "$dir/hosts"; rmdir "$dir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$dir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$dir/hosts"
+          unset DEPLOY_KEY KNOWN_HOSTS
+          python3 -c '
+          import json, os
+          keys = ("DB_PASS", "APP_SECRET")
+          settings = {key: os.environ[key] for key in keys}
+          if not all(settings.values()):
+              raise SystemExit("Missing production environment secrets")
+          print(json.dumps({"sha": os.environ["GITHUB_SHA"], "settings": settings}))
+          ' | ssh -T -i "$dir/key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 \
+                -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/hosts" ship-config@app.example.com
+
+  production:
+    needs: production-config
+    permissions:
+      deployments: write
+      contents: read
+    uses: ./.github/workflows/deploy.yml
+    with:
+      branch: main
+      revision: ${{ github.sha }}
+
+  stop-preview:
+    needs: merge
+    if: >-
+      always() && !cancelled() && github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.head_ref, 'release-') &&
+      (github.event.action == 'closed' || needs.merge.result == 'success')
+    permissions:
+      deployments: write
+      contents: read
+    uses: ./.github/workflows/deploy.yml
+    with:
+      branch: ${{ github.head_ref }}
+      revision: ${{ github.event.pull_request.head.sha }}
+      stop: true
+```
+
+</details>
+
+### Как deploy.yml связывается с сервером
+
+`workflow_call` означает, что этот файл вызывается из другого workflow. Он принимает следующие параметры.
+
+```yaml
+name: Deploy Ship
+on:
+  workflow_call:
+    inputs:
+      branch:
+        required: true
+        type: string
+      revision:
+        required: true
+        type: string
+      stop:
+        default: false
+        type: boolean
+```
+
+1. В `publish` команда `gh api` проверяет, совпадает ли последний коммит ветки с `revision`. При обычном деплое создаётся запись с `task: ship-deploy`, при остановке — `ship-stop`. Это запись в GitHub Deployments, которую прочитает таймер на VPS.
+2. Задание устанавливает статус `in_progress`. На странице запуска открой **Summary**. В сводке появится URL и SHA. Появление ссылки означает, что заявка создана. Готовность подтверждается следующим шагом.
+3. Шаг **Verify live revision and PostgreSQL over HTTPS** опрашивает `/healthz` до 50 раз с паузой 10 секунд. Он ждёт `status: ok`, нужный SHA и доступную главную страницу. При остановке проверяет ответ 404 на коротком пути релиза.
+4. Шаг **Record deployment result** записывает `success`, `failure` или `inactive`. Передаваемые через `workflow_call` права ограничены возможностями вызывающего задания. [Вызов другого workflow](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows).
+
+<details>
+<summary>Полный файл .github/workflows/deploy.yml</summary>
+
+```yaml
+name: Deploy Ship
+on:
+  workflow_call:
+    inputs:
+      branch:
+        required: true
+        type: string
+      revision:
+        required: true
+        type: string
+      stop:
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  deployments: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    concurrency: ship-deploy-${{ inputs.branch }}
+    env:
+      BRANCH: ${{ inputs.branch }}
+      SHA: ${{ inputs.revision }}
+      STOP: ${{ inputs.stop }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      # No source checkout or execution of branch code in a job with write access.
+      - name: Publish deployment request
+        id: deploy
+        run: |
+          set -euo pipefail
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
+          if [[ "$BRANCH" == main && "$STOP" == false ]]; then
+            url=https://app.example.com/
+            production=true
+          else
+            [[ "$BRANCH" =~ ^release-[0-9]{1,6}(\.[0-9]{1,6}){0,2}$ ]]
+            url="https://${BRANCH//./-}.app.example.com/"
+            production=false
+          fi
+          task=ship-deploy
+          if [[ "$STOP" == true ]]; then
+            task=ship-stop
+          else
+            [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$BRANCH" --jq .object.sha)" == "$SHA" ]]
+          fi
+          id=$(jq -n --arg ref "$SHA" --arg task "$task" --arg env "$BRANCH" --argjson prod "$production" \
+             '{ref:$ref,task:$task,environment:$env,production_environment:$prod,transient_environment:($prod|not),auto_merge:false,required_contexts:[]}' |
+             gh api -X POST "repos/$GITHUB_REPOSITORY/deployments" --input - --jq .id)
+          [[ "$id" =~ ^[0-9]+$ ]]
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "### [$BRANCH]($url) · $SHA" >> "$GITHUB_STEP_SUMMARY"
+          gh api -X POST "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" -f state=in_progress \
+            -f log_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --silent
+      - name: Verify live revision and PostgreSQL over HTTPS
+        env:
+          URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          set -euo pipefail
+          for attempt in {1..50}; do
+            if [[ "$STOP" == true ]]; then
+              if [[ "$(curl -s --max-time 5 -o /dev/null -w '%{http_code}' "https://app.example.com/$BRANCH/")" == 404 ]]; then exit 0; fi
+            elif curl -fs --max-time 5 "${URL}healthz" | jq -e --arg sha "$SHA" '.status=="ok" and .revision==$sha' >/dev/null; then
+              curl -fsS --max-time 10 "$URL" -o /dev/null
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::Timed out waiting for $BRANCH $SHA"
+          exit 1
+      - name: Record deployment result
+        if: always() && steps.deploy.outputs.id
+        env:
+          ID: ${{ steps.deploy.outputs.id }}
+          URL: ${{ steps.deploy.outputs.url }}
+          RESULT: ${{ job.status }}
+        run: |
+          state=failure
+          if [[ "$RESULT" == success ]]; then
+            state=success
+            if [[ "$STOP" == true ]]; then state=inactive; fi
+          fi
+          gh api -X POST "repos/$GITHUB_REPOSITORY/deployments/$ID/statuses" \
+            -f state="$state" -f environment_url="$URL" -f log_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --silent
+```
+
+</details>
+
+### Что должно появиться во вкладке Actions
+
+Открой **Actions → Ship CI/CD → нужный запуск**. В графе выбери задание, затем раскрой его шаги. `Skipped` означает, что задание пропущено по условию или из-за зависимости. Сверяйся с типом события и ищи первую ошибку.
+
+| Событие | Ожидаемые задания при успехе |
+| --- | --- |
+| Push или ручной запуск `release-002` | `checks → preview / publish`. Прод пропущен |
+| Открытие Draft PR в `main` | Только `checks`. Стенд уже создаётся при push |
+| Обычный PR из `release-002` | `checks → merge`, отдельный запуск для `main`, затем `stop-preview / publish` |
+| Push или ручной запуск `main` | `checks → production-config → production / publish`. Стенд пропущен |
+| Закрытие PR из релизной ветки без слияния | `stop-preview / publish`. Тесты пропущены |
+
+Если после push в ветку с открытым PR видишь два запуска, проверь столбец события. Один публикует стенд для ветки, второй проверяет потенциальный результат слияния с `main`.
 
 <a id="server"></a>
 ## 3. Направь домены на VPS и подготовь Linux
@@ -206,6 +601,132 @@ GitHub скрывает сохранённые значения. Пустое п
 
 <a id="https"></a>
 ## 6. Настрой Nginx и HTTPS
+
+### Что именно лежит в Nginx
+
+В примере основной сайт слушает `443`, а приложение доступно Nginx по внутреннему порту. Когда ты открываешь `https://release-002.app.example.com/healthz`, браузер отправляет запрос на тот же VPS, что и для основного сайта. По имени хоста Nginx выбирает блок `server`, по пути — блок `location`. [Как Nginx обрабатывает запрос](https://nginx.org/en/docs/http/request_processing.html).
+
+| Файл на VPS | Кто создаёт | Когда меняется |
+| --- | --- | --- |
+| `/etc/nginx/conf.d/ship-http.conf` | Ты при установке | При смене домена или способа выдачи сертификатов |
+| `/etc/nginx/conf.d/ship-main.conf` | Ты после получения сертификата | При изменении общих правил основного сайта |
+| `/etc/nginx/ship/production.upstream` | Ты создаёшь заглушку, затем файл обновляет `deploy.py` | При переключении продакшена на новый процесс |
+| `/etc/nginx/ship/release-002.location` | `deploy.py` | При открытии, обновлении и закрытии стенда |
+| `/etc/nginx/conf.d/ship-release-002.conf` | `deploy.py` | При открытии, обновлении и закрытии стенда |
+
+Первые два файла приведены целиком. Следующие три показывают пример после деплоя `main` и `release-002`. Порты 18200 и 18201 выбраны для иллюстрации. Реальные значения определяет `deploy.py`. Не закрепляй их вручную и не дублируй блоки из примеров в `nginx.conf`.
+
+### HTTP и проверка домена
+
+`/etc/nginx/conf.d/ship-http.conf`
+
+```nginx
+server {
+    listen 80;
+    listen [::]:80;
+    server_name app.example.com *.app.example.com;
+    location ^~ /.well-known/acme-challenge/ { root /var/www/html; }
+    location / { return 301 https://$host$request_uri; }
+}
+```
+
+`listen 80` и `listen [::]:80` принимают HTTP по IPv4 и IPv6. В `server_name` указаны основной домен и маска поддоменов. DNS должен направлять их на сервер отдельно.
+
+Когда Certbot создаёт файл `/var/www/html/.well-known/acme-challenge/TOKEN`, Nginx отдаёт его по пути `/.well-known/acme-challenge/TOKEN`. Этот запрос попадает в специальный `location ^~`. Для остальных путей `301` переводит браузер на HTTPS, сохраняя домен `$host`, путь и параметры `$request_uri`.
+
+### Основной сайт и внутренний порт
+
+`/etc/nginx/conf.d/ship-main.conf`
+
+```nginx
+server {
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name app.example.com;
+    ssl_certificate /etc/letsencrypt/live/app.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/app.example.com/privkey.pem;
+    include /etc/nginx/ship/*.location;
+    location ~ ^/release- { return 404; }
+    location / {
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto https;
+        include /etc/nginx/ship/production.upstream;
+    }
+}
+```
+
+- `listen 443 ssl http2` включает HTTPS в конфигурации для Ubuntu 24.04. `ssl_certificate` указывает путь к цепочке сертификатов, `ssl_certificate_key` — путь к приватному ключу. Содержимое ключа остаётся на VPS.
+- `include /etc/nginx/ship/*.location` подставляет точные правила коротких адресов активных стендов. Если точного правила нет, регулярное выражение `location ~ ^/release-` вернёт 404. Этот префикс зарезервирован для стендов.
+- В `location /` Nginx передаёт приложению исходное имя сайта и информацию о том, что браузер подключился по HTTPS. Последний `include` вставляет внутрь блока команду, которая определяет адрес приложения. [Директива include](https://nginx.org/en/docs/ngx_core_module.html#include).
+
+`/etc/nginx/ship/production.upstream` до первой публикации содержит `return 503;`. После неё файл выглядит так.
+
+```nginx
+proxy_pass http://127.0.0.1:18200;
+```
+
+Это одна директива внутри `location /`. Для запроса `https://app.example.com/healthz` получится `http://127.0.0.1:18200/healthz`. При следующем релизе порт может измениться. Публичный адрес остаётся прежним.
+
+### Отдельный адрес релиза
+
+`/etc/nginx/ship/release-002.location`
+
+```nginx
+location = /release-002 { return 302 https://release-002.app.example.com/; }
+location = /release-002/ { return 302 https://release-002.app.example.com/; }
+```
+
+Знак `=` задаёт точное совпадение. Код `302` отправляет браузер на другой URL. Например, `https://app.example.com/release-002/` откроет `https://release-002.app.example.com/`. Для проверки конкретного маршрута сразу открывай `https://release-002.app.example.com/healthz`. Путь `/release-002/healthz` не совпадает с этими двумя правилами.
+
+`/etc/nginx/conf.d/ship-release-002.conf`
+
+```nginx
+server {
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name release-002.app.example.com;
+    ssl_certificate /etc/letsencrypt/live/release-002.app.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/release-002.app.example.com/privkey.pem;
+    add_header X-Robots-Tag "noindex, nofollow" always;
+    add_header Cache-Control "no-store" always;
+    client_max_body_size 1m;
+    location / {
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_pass http://127.0.0.1:18201;
+    }
+}
+```
+
+Здесь `proxy_pass` отправляет запрос внутреннему процессу приложения. Адрес в браузере остаётся `release-002.app.example.com`. Путь `/healthz` дойдёт до процесса на `127.0.0.1:18201`. `no-store` просит браузер не сохранять ответы, `noindex` просит поисковых роботов не индексировать стенд. Стенд остаётся публичным. `client_max_body_size 1m` ограничивает размер тела запроса. Для загрузки крупных файлов измени шаблон `routes()` в `ops/deploy.py` и установи проверенную копию скрипта.
+
+### Как посмотреть конфигурацию своего сервера
+
+**На VPS после создания стенда.** Если у тебя запущен `release-001`, укажи его в первой строке. `nginx -t` проверяет конфигурацию на диске. `nginx -T` дополнительно выводит содержимое подключаемых файлов. Пайп с `grep` оставляет только относящиеся к маршрутизации строки. [Параметры Nginx](https://nginx.org/en/docs/switches.html).
+
+```bash
+branch=release-002
+nginx -t
+nginx -T | grep -E '^# configuration file /etc/nginx/(conf.d/ship-|ship/)|server_name |proxy_pass |include /etc/nginx/ship/'
+cat /etc/nginx/ship/production.upstream
+cat "/etc/nginx/ship/$branch.location"
+cat "/etc/nginx/conf.d/ship-$branch.conf"
+```
+
+Сверь три значения — порт в состоянии релиза, порт в `proxy_pass` и SHA в ответе приложения. Пример для ветки без точек и для `release-0.0.2` работает одинаково.
+
+```bash
+state="/var/lib/ship-cd/$branch.json"
+jq '{port, sha}' "$state"
+port=$(jq -r '.port' "$state")
+curl -fsS "http://127.0.0.1:$port/healthz" | jq
+curl -fsS "https://${branch//./-}.app.example.com/healthz" | jq
+curl -sSI "https://app.example.com/$branch/" | grep -Ei '^(HTTP/|location:)'
+```
+
+Ожидай одинаковый `revision` в обоих JSON-ответах и `302` с адресом стенда в заголовке `Location`. Когда стенд удалён, короткий адрес отвечает `404`. После ручной правки статических конфигов выполни `nginx -t && systemctl reload nginx`. Проверка файлов сама по себе не меняет работающие процессы. Автодеплой выполняет проверку и перечитывание самостоятельно.
+
+### Установка конфигурации на чистый сервер
 
 **На VPS.** Сначала включи HTTP для проверки владения доменом. Certbot запишет временный файл в `/var/www/html/.well-known/acme-challenge/`. Центр сертификации должен прочитать его снаружи на порту 80. [Проверка HTTP-01](https://letsencrypt.org/docs/challenge-types/) и [режим webroot](https://eff-certbot.readthedocs.io/en/stable/using.html#webroot).
 
