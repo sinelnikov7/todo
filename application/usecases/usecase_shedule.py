@@ -10,6 +10,27 @@ from application.support.decorators import is_authorizated_api
 usecase_shedule = ServiceShedule()
 
 
+def _calendar_user_id(access_token):
+    user_id = get_user_id(access_token)
+    if user_id is None:
+        raise HTTPException(status_code=401, detail='Неверный токен доступа')
+    return user_id
+
+
+@is_authorizated_api
+async def task_days(session, access_token=None):
+    return await usecase_shedule.task_days(_calendar_user_id(access_token), session)
+
+
+@is_authorizated_api
+async def calendar_statuses(start, end, session, access_token=None):
+    """Статусы за видимые недели календаря, включая дни соседних месяцев."""
+    user_id = _calendar_user_id(access_token)
+    if not 0 <= (end - start).days < 42:
+        raise HTTPException(status_code=422, detail='Выберите период от 1 до 42 дней')
+    return await usecase_shedule.calendar_statuses(start, end, user_id, session)
+
+
 @is_authorizated_api
 async def create_chedule(shedule, session, access_token=None):
     """Создание расписания"""

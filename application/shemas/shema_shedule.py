@@ -6,6 +6,12 @@ from pydantic import BaseModel
 from application.shemas.shema_task import TaskGetForShedule
 
 
+class TaskDay(BaseModel):
+    date: datetime.date
+    status: int
+    task_count: int
+
+
 class SheduleSchemaGet(BaseModel):
 
     id: Optional[int] = None

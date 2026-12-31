@@ -21,7 +21,7 @@ HOST = os.environ.get('HOST')
 
 # Отправка кода на почту при регистрации
 #@celery.task
-def send_code(email, name, surname, password, number):
+def send_code(email, name, surname, number):
     email_sender = EMAIL_SENDER
     email_password = EMAIL_PASSWORD
     email_getter = email
@@ -29,17 +29,16 @@ def send_code(email, name, surname, password, number):
     smtp_server.starttls()
     msg = MIMEMultipart()
     msg.attach(MIMEText(
-        f"Здравствуйте {name} {surname}!\nВаш логин - {email}\nПароль - {password}\nДля продолжения введите проверочный код регистрации на сайте ToDo - {str(number)}\n Ссылка на сайт - {HOST}"))
+        f"Здравствуйте, {name} {surname}!\nКод подтверждения регистрации на сайте ToDo: {number}\nСсылка на сайт: {HOST}"))
     msg["From"] = email_sender
+    msg["To"] = email_getter
     msg["Subject"] = "Код подтверждения регистрации на сайте ToDo"
-    smtp_server.set_debuglevel(1)
     smtp_server.login(email_sender, email_password)
     smtp_server.sendmail(email_sender, email_getter, msg.as_string())
     smtp_server.quit()
 
-# Отправка кода на почту при создании админом
-#@celery.task
-def send_code_staff(email, name, surname, password):
+def send_code_staff(email, name, surname):
+    """Уведомить сотрудника о создании учётной записи."""
     email_sender = EMAIL_SENDER
     email_password = EMAIL_PASSWORD
     email_getter = email
@@ -47,10 +46,11 @@ def send_code_staff(email, name, surname, password):
     smtp_server.starttls()
     msg = MIMEMultipart()
     msg.attach(MIMEText(
-        f"Здравствуйте {name} {surname}!\nВаш логин - {email}\nПароль - {password}\n Ссылка на сайт - {HOST}"))
+        f"Здравствуйте, {name} {surname}!\nАдминистратор создал для вас аккаунт в ToDo.\n"
+        f"Ваш логин: {email}\nПароль получите у администратора.\nСсылка на сайт: {HOST}"))
     msg["From"] = email_sender
-    msg["Subject"] = "Данные авторизации на сайте ToDo"
-    smtp_server.set_debuglevel(1)
+    msg["To"] = email_getter
+    msg["Subject"] = "Для вас создан аккаунт в ToDo"
     smtp_server.login(email_sender, email_password)
     smtp_server.sendmail(email_sender, email_getter, msg.as_string())
     smtp_server.quit()

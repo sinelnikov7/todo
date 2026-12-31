@@ -1,5 +1,5 @@
 from typing import Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, validator
 
 
 class UserSchema(BaseModel):
@@ -9,6 +9,12 @@ class UserSchema(BaseModel):
     surname: str
     email: str
     password: str
+
+    @validator("password")
+    def password_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Введите пароль сотрудника")
+        return value
 
 
 class UserProfile(BaseModel):

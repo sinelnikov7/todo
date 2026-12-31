@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}Вход{% endblock %} · ToDo</title>
+    <link rel="icon" href="/static/img/logo.svg">
+    <link rel="stylesheet" href="/static/css/base.css">
+    <link rel="stylesheet" href="/static/css/login.css?v=8">
+    {% block head %}{% endblock %}
+</head>
+<body>
+<main class="{% block card_class %}{% endblock %}">
+    <div class="banner-track">
+        <header>
+            <span class="brand"><img src="/static/img/logo.svg" alt="" width="38" height="38">ToDo</span>
+            {% block switcher %}{% endblock %}
+        </header>
+    </div>
+    {% block content %}{% endblock %}
+</main>
+</body>
+</html>

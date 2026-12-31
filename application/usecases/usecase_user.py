@@ -26,7 +26,7 @@ async def registration_admin(request, name: str, surname: str, email: str, passw
         token = jwt.encode({"user_id": user_id, "status": False}, SECRET, algorithm="HS256")
         template_response = templates.TemplateResponse('get_password.html', context={'request': request})
         template_response.set_cookie(key='access-token', value=token)
-        send_code(email, name, surname, password, number)
+        send_code(email, name, surname, number)
         return template_response
     except IntegrityError:
         return templates.TemplateResponse('login.html', context={'request': request,
@@ -84,14 +84,21 @@ async def get_user_profile(session: AsyncSession, access_token=None):
 
 
 @is_authorizated_api
-async def registration_staff(user_shema, session, access_token=None):
+async def registration_staff(user_shema: UserSchema, session, access_token=None) -> UserProfile:
     """Создание сотрудника"""
     user_id = get_user_id(access_token)
     date = datetime.datetime.now().date()
-    new_staff = await user.create_staff(user_shema.name, user_shema.surname,
-                                        user_shema.email, user_shema.email, user_id, date, session)
-    send_code_staff(new_staff.email, new_staff.name, new_staff.surname, user_shema.email)
-    return UserSchema(**new_staff.__dict__)
+    new_staff = await user.create_staff(
+        name=user_shema.name,
+        surname=user_shema.surname,
+        email=user_shema.email,
+        password=user_shema.password,
+        admin_id=user_id,
+        data_create=date,
+        session=session,
+    )
+    send_code_staff(new_staff.email, new_staff.name, new_staff.surname)
+    return UserProfile(**new_staff.__dict__)
 
 
 @is_authorizated_api

@@ -18,9 +18,17 @@ templates = Jinja2Templates(directory="templates/")
 
 
 @auth_router.post("/registration", response_class=HTMLResponse)
-async def registration(request: Request, name=Form(), surname=Form(),
-                       email=Form(), password=Form(), session: AsyncSession = Depends(get_session)):
+async def registration(request: Request, name: str = Form(""), surname: str = Form(""),
+                       email: str = Form(""), password: str = Form(""), session: AsyncSession = Depends(get_session)):
     """Регистрация нового пользователя админа"""
+    if not all(value.strip() for value in (name, surname, email, password)):
+        return templates.TemplateResponse("login.html", context={
+            "request": request,
+            "error_registration": "Заполните все поля.",
+            "reg_name": name,
+            "reg_surname": surname,
+            "reg_email": email,
+        }, status_code=422)
     return await registration_admin(request, name, surname, email, password, session)
 
 
@@ -31,8 +39,15 @@ async def get_password(request: Request, key=Form(), session: AsyncSession = Dep
 
 
 @auth_router.post("/login", response_class=HTMLResponse)
-async def login(request: Request, email=Form(), password=Form(), session: AsyncSession = Depends(get_session)):
+async def login(request: Request, email: str = Form(""), password: str = Form(""),
+                session: AsyncSession = Depends(get_session)):
     """Авторизация пользователя"""
+    if not email.strip() or not password.strip():
+        return templates.TemplateResponse("login.html", context={
+            "request": request,
+            "email": email,
+            "error": "Введите email и пароль.",
+        }, status_code=422)
     return await user_login(request, email, password, session)
 
 
@@ -53,9 +68,9 @@ async def get_profile(access_token: Annotated[str | None, Header()] = None,
 
 @auth_router.post("/staff")
 async def add_staff(user_shema: UserSchema, access_token: Annotated[str | None, Header()] = None,
-                    session: AsyncSession = Depends(get_session)) -> Union[UserSchema, dict]:
+                    session: AsyncSession = Depends(get_session)) -> UserProfile:
     """Создание сотрудника"""
-    return await registration_staff(user_shema,session,  access_token=access_token)
+    return await registration_staff(user_shema, session, access_token=access_token)
 
 
 @auth_router.get('/staff')

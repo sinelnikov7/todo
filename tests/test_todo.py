@@ -63,5 +63,10 @@ async def test_update_task(ac: AsyncClient):
     assert response.json() == {'status': 200}
 
 async def test_dellete_task(ac: AsyncClient):
-    response = await ac.delete('/todo/task/1', headers={'access-token': token})
-    assert response.json() == {'staus': {'status': 200}}
+    headers = {'access-token': token}
+    calendar = '/todo/calendar?start=2021-07-05&end=2021-07-05'
+    assert (await ac.get(calendar, headers=headers)).json() == {'2021-07-05': 2}
+    response = await ac.delete('/todo/task/1', headers=headers)
+    assert response.json() == {'status': 200}
+    assert (await ac.get(calendar, headers=headers)).json() == {}
+    assert (await ac.get('/todo/calendar/days', headers=headers)).json() == []

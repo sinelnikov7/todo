@@ -11,9 +11,17 @@ from presentation.router_task import task_router
 from config import HOST, SECRET, templates
 
 
+class RevalidatedStaticFiles(StaticFiles):
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        # Keep cached files, but check their ETag before reusing them.
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 app = FastAPI(title="Main")
 app.include_router(auth_router)
-app.mount("/static", StaticFiles(directory="static"), name="static")
+app.mount("/static", RevalidatedStaticFiles(directory="static"), name="static")
 app.include_router(shedule_router)
 app.include_router(task_router)
 
