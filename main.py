@@ -61,10 +61,9 @@ async def index(request: Request):
     except:
         return templates.TemplateResponse('login.html', context={'request': request})
 
-
-
-
-
+@app.get("/test", response_class=HTMLResponse)
+async def index(request: Request):
+    return templates.TemplateResponse('test.html', context={'request': request})
 
 
 # def is_authorizated(fn):
