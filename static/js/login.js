@@ -69,8 +69,8 @@ for (const form of [login, register]) {
 
 function showRegistration(active) {
     setPasswordVisible(active ? login : register, false)
-    login.inert = active
-    register.inert = !active
+    login.toggleAttribute('inert', active)
+    register.toggleAttribute('inert', !active)
     card.classList.toggle('registering', active)
     const form = active ? register : login
     // Keep the on-screen keyboard from resizing the page during the slide.
