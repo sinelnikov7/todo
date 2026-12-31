@@ -9,6 +9,14 @@ async function test() {
     const $ = selector => document.querySelector(selector)
     const assert = (ok, message) => { if (!ok) throw Error(message) }
     const tick = () => new Promise(resolve => setTimeout(resolve, 10))
+    // Fetch body parsing and the subsequent list/marker reloads finish independently.
+    async function waitFor(ready, description) {
+        for (let attempt = 0; attempt < 100; attempt++) {
+            if (ready()) return
+            await tick()
+        }
+        throw Error('Timed out waiting for ' + description)
+    }
     const result = text => document.body.textContent = text
     try {
         document.cookie = 'access-token=mock'
@@ -72,7 +80,7 @@ async function test() {
         localStorage.setItem('selected_month', '2')
         localStorage.setItem('selected_day', '29')
         await import('/static/js/main.js')
-        await tick()
+        await waitFor(() => !$('#add_task').disabled && day('2028-02-26')?.dataset.status === '2', 'dashboard')
         assert(getComputedStyle($('.workspace')).display === 'grid', 'dashboard stylesheet')
         function checkMonth() {
             assert(getComputedStyle($('#render_day')).gridTemplateColumns.split(' ').length === 7, 'calendar columns')
@@ -152,28 +160,24 @@ async function test() {
             staffForm.elements[key].value = value
         }
         staffForm.requestSubmit()
-        await tick()
-        assert($('[name=employee]').length === 2, 'staff refresh')
+        await waitFor(() => $('[name=employee]').length === 2, 'staff refresh')
         $('#add_task').click()
         const form = $('#task_add')
         form.elements.time.value = '10:00'
         form.elements.title.value = '<b>test</b>'
         form.requestSubmit()
-        await tick()
-        assert($('#task_dialog').open && $('#task_add p').textContent === 'retry', 'failed submit')
+        await waitFor(() => $('#task_dialog').open && $('#task_add p').textContent === 'retry', 'failed submit')
         assert(!day('2028-02-29').hasAttribute('data-status'), 'failed create leaves calendar unchanged')
         fail = false
         form.requestSubmit()
-        await tick()
+        await waitFor(() => $('.title_task') && day('2028-02-29').dataset.status === '0', 'created task')
         assert($('.title_task').textContent === '<b>test</b>' && !$('.title_task b'), 'literal text')
         assert(day('2028-02-29').dataset.status === '0' && day('2028-02-29').title, 'new task dot')
         assert(dayRequests === 0, 'load all days only on demand')
         $('#task_days').click()
-        await tick()
-        assert($('#days_dialog').open && !$('#days_retry').hidden, 'date list retry')
+        await waitFor(() => $('#days_dialog').open && !$('#days_retry').hidden, 'date list retry')
         $('#days_retry').click()
-        await tick()
-        assert(document.querySelectorAll('#days_list h3').length === 2, 'dates grouped by year and month')
+        await waitFor(() => document.querySelectorAll('#days_list h3').length === 2, 'dates grouped by year and month')
         assert($('.day-row[aria-current] .day-count').textContent === '1 задача', 'selected day and count')
         assert($('.day-row[value="2025-01-03"] .day-count').textContent === '22 задачи', 'plural form')
         $('.day-row[value="2025-01-03"] time').click()
@@ -181,42 +185,38 @@ async function test() {
         assert(!$('#days_dialog').open && $('#render_date').dateTime === '2025-01-03', 'open day from another year')
         assert(day('2025-01-03').getAttribute('aria-pressed') === 'true', 'calendar selection')
         $('#task_days').click()
-        await tick()
+        await waitFor(() => $('.day-row'), 'list of task days')
         $('.day-row').click()
-        await tick()
-        assert($('.title_task').textContent === '<b>test</b>', 'load chosen day tasks')
+        await waitFor(() => $('.title_task')?.textContent === '<b>test</b>', 'load chosen day tasks')
         $('.toggle').click()
-        await tick()
-        assert(tasks[0].status === 1 && $('#percent').textContent === '100%', 'completion')
+        await waitFor(() => tasks[0].status === 1 && $('#percent').textContent === '100%' &&
+            day('2028-02-29').dataset.status === '1', 'completion')
         $('#filters button[data-filter="0"]').click()
         assert(!$('.task') && !$('.empty').hidden, 'empty filter')
         assert(day('2028-02-29').dataset.status === '1', 'filter preserves completion dot')
         $('#reset_filter').click()
         $('.toggle').click()
-        await tick()
-        assert(tasks[0].status === 0 && $('#percent').textContent === '0%', 'undo completion')
+        await waitFor(() => tasks[0].status === 0 && $('#percent').textContent === '0%' &&
+            day('2028-02-29').dataset.status === '0', 'undo completion')
         assert(day('2028-02-29').dataset.status === '0', 'reopened day')
         $('.edit').click()
-        await tick()
+        await waitFor(() => $('#task_dialog').open, 'edit dialog')
         form.elements.title.value = 'updated'
         form.elements.status.value = '2'
         form.requestSubmit()
-        await tick()
-        assert($('.title_task').textContent === 'updated', 'edit')
+        await waitFor(() => $('.title_task')?.textContent === 'updated' &&
+            day('2028-02-29').dataset.status === '2', 'edit')
         assert(day('2028-02-29').dataset.status === '2', 'cancelled day')
         $('#task_days').click()
-        await tick()
-        assert($('.day-row').dataset.status === '2', 'updated day status')
+        await waitFor(() => $('.day-row')?.dataset.status === '2', 'updated day status')
         $('#days_dialog .close').click()
         $('.edit').click()
-        await tick()
+        await waitFor(() => $('#task_dialog').open, 'delete dialog')
         $('#delete_task').click()
-        await tick()
-        assert(!$('.edit') && tasks.length === 0, 'delete')
+        await waitFor(() => !$('.edit') && tasks.length === 0 && !day('2028-02-29').title, 'delete')
         assert(!day('2028-02-29').title && dot('2028-02-29').content === 'none', 'last task removed')
         $('#task_days').click()
-        await tick()
-        assert(!$('.day-row') && $('#days_message').textContent === 'У вас пока нет задач.', 'empty task days')
+        await waitFor(() => !$('.day-row') && $('#days_message').textContent === 'У вас пока нет задач.', 'empty task days')
         result('SMOKE_OK')
     } catch (error) {
         result('SMOKE_FAILED ' + error.stack)
