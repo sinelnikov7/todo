@@ -6,6 +6,8 @@ body {
     padding: 24px 16px;
     background: radial-gradient(ellipse at 50% 30%, #e6e8fe, transparent 70%);
 }
+body:has(.preview) { grid-template-rows: auto 1fr; gap: 12px; }
+.preview { border-radius: 12px; }
 main {
     width: min(100%, 464px);
     min-width: 0;

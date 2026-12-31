@@ -39,6 +39,8 @@ def send_code(email, name, surname, number):
 
 def send_code_staff(email, name, surname):
     """Уведомить сотрудника о создании учётной записи."""
+    if os.environ.get("TODO_PREVIEW"):
+        return
     email_sender = EMAIL_SENDER
     email_password = EMAIL_PASSWORD
     email_getter = email

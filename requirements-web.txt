@@ -1,0 +1,15 @@
+# Minimal Python 3.10 runtime for the API, without local Docker/dev tools.
+asyncpg==0.27.0
+bcrypt==4.0.1
+celery==5.3.6
+fastapi==0.95.1
+Jinja2==3.1.6
+passlib==1.7.4
+pydantic==1.10.22
+PyJWT==2.10.1
+python-dotenv==1.0.1
+python-multipart==0.0.20
+SQLAlchemy==2.0.15
+uvicorn==0.21.1
+anyio==3.7.1
+greenlet==2.0.2

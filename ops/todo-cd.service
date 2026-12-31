@@ -1,0 +1,10 @@
+[Unit]
+Description=Reconcile ToDo deployments from GitHub
+Wants=network-online.target
+After=network-online.target nginx.service docker.service
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/usr/bin/python3.10 -I /opt/todo/deploy.py
+TimeoutStartSec=420
