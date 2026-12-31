@@ -6,6 +6,7 @@ test -x /opt/todo/venv/bin/python
 test -f /home/todo/.env
 install -d -m 755 /opt/todo/releases /etc/nginx/todo /var/www/html/.well-known/acme-challenge
 install -d -m 700 /etc/todo /var/lib/todo-cd
+python3.10 -I preview_db.py
 install -m 644 todo-web@.service todo-cd.service todo-cd.timer /etc/systemd/system/
 install -m 644 todo-http.conf /etc/nginx/conf.d/todo-http.conf
 install -m 644 deploy.py /opt/todo/deploy.py

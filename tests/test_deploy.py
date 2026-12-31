@@ -1,9 +1,10 @@
+import json
 from datetime import datetime, timezone, timedelta
 from unittest.mock import Mock
 
 import pytest
 
-from ops import deploy as cd
+from ops import deploy as cd, preview_db
 
 
 NOW = datetime.now(timezone.utc)
@@ -27,16 +28,17 @@ def test_deploy_accepts_only_live_actions_requests():
 
 
 @pytest.mark.parametrize("name", ["main", "release-1;id", "release-../main", "release-1-2", "release-"])
-def test_untrusted_names_never_reach_sql(name):
+def test_untrusted_names_never_reach_preview(name):
     with pytest.raises(ValueError):
-        cd.preview_database(name)
+        cd.prepare_preview(name)
+    with pytest.raises(ValueError):
+        cd.stop(name, {})
     if name != "main":
         assert not cd.requests([event(name)], {name: SHA}, 0, NOW)
 
 
 def test_preview_isolation():
     assert cd.domain("release-0.0.1") == "release-0-0-1.molo-todo.ru"
-    assert cd.preview_database("release-0.0.1") != cd.preview_database("release-001")
     assert cd.domain("main") == "molo-todo.ru"
 
 
@@ -51,22 +53,58 @@ def test_deployment_must_be_in_progress(monkeypatch):
     assert not cd.still_requested(event())
 
 
-def test_isolated_preview_database(monkeypatch, tmp_path):
-    monkeypatch.setattr(cd, "CONFIG", tmp_path)
+def test_shared_database_created_once(monkeypatch, tmp_path):
+    monkeypatch.setattr(preview_db, "CONFIG", tmp_path)
     calls = []
 
     def sql(statement, database="postgres"):
         calls.append((statement, database))
         return ""
 
-    monkeypatch.setattr(cd, "sql", sql)
-    result = cd.prepare_preview("release-0.0.1")
-    name = "todo_preview_0_0_1"
-    assert f"DB_NAME={name}\n" in result and f"DB_USER={name}\n" in result
-    assert (f"CREATE DATABASE {name};", "postgres") in calls
+    monkeypatch.setattr(preview_db, "sql", sql)
+    preview_db.init()
+    preview_db.init()
+    name = "todo_preview_shared"
+    assert calls.count((f"CREATE DATABASE {name};", "postgres")) == 1
     assert calls[-1][1] == name
     assert "CREATE SCHEMA" in calls[-1][0]
-    assert "EMAIL_PASSWORD" not in result
+
+
+def test_preview_survives_stop_and_reuses_original_database(monkeypatch, tmp_path):
+    for module in (preview_db, cd):
+        monkeypatch.setattr(module, "CONFIG", tmp_path)
+    monkeypatch.setattr(cd, "STATE", tmp_path)
+    monkeypatch.setattr(cd, "switch", Mock())
+    monkeypatch.setattr(cd, "remove_instance", Mock())
+    query = Mock(return_value="1")
+    monkeypatch.setattr(preview_db, "sql", query)
+    legacy = {"secret": "first-session", "password": "test-db-password"}
+    (tmp_path / "release-001.credentials").write_text(json.dumps(legacy))
+    preview_db.init()
+
+    def env(branch):
+        return dict(line.split("=", 1) for line in cd.prepare_preview(branch).splitlines())
+
+    first = env("release-001")
+    second = env("release-0.0.2")
+    assert first["SECRET"] == "first-session" and second["SECRET"] != first["SECRET"]
+    assert "EMAIL_PASSWORD" not in second
+    assert first["DB_NAME"] == first["DB_USER"] == "todo_preview_001"
+    active = {"release-001": {"instance": "web123"}}
+    cd.stop("release-001", active)
+    assert not active and not (tmp_path / "release-001.key").exists()
+    next_branch = env("release-003")
+    for field in ("DB_NAME", "DB_USER", "DB_PASS"):
+        assert first[field] == second[field] == next_branch[field]
+    query.assert_called_once()
+    assert query.call_args.args[0].startswith("SELECT")
+
+
+def test_preview_rejects_production_database(monkeypatch, tmp_path):
+    monkeypatch.setattr(cd, "CONFIG", tmp_path)
+    (tmp_path / "preview.credentials").write_text(json.dumps({"database": "todo"}))
+    with pytest.raises(ValueError):
+        cd.prepare_preview("release-001")
 
 
 def test_failed_external_check_restores_nginx(monkeypatch, tmp_path):

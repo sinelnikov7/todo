@@ -109,38 +109,19 @@ def checkout(branch, sha, dest):
             file.chmod(0o755 if file.is_dir() else 0o644)
 
 
-def sql(statement, database="postgres"):
-    # The postgres admin password and preview credentials never appear in argv.
-    return run("docker", "exec", "-i", "pg_container", "sh", "-ec",
-               'exec psql -X -v ON_ERROR_STOP=1 -Atq -U "$POSTGRES_USER" -d "$1"', "psql", database,
-               stdin=statement + "\n")
-
-
-def preview_database(branch):
+def prepare_preview(branch):
     if not RELEASE.fullmatch(branch):
         raise ValueError(branch)
-    return "todo_preview_" + branch[8:].replace(".", "_")
-
-
-def prepare_preview(branch):
-    name = preview_database(branch)
-    config = CONFIG / f"{branch}.credentials"
-    if not config.exists():
-        if sql(f"SELECT 1 FROM pg_roles WHERE rolname='{name}'") or sql(
-                f"SELECT 1 FROM pg_database WHERE datname='{name}'"):
-            raise RuntimeError("Refusing to reuse an unmanaged preview database")
-        write(config, json.dumps({"password": secrets.token_hex(24), "secret": secrets.token_hex(32)}))
-    credentials = json.loads(config.read_text())
-    password = credentials["password"]
-    if not sql(f"SELECT 1 FROM pg_roles WHERE rolname='{name}'"):
-        sql(f"CREATE ROLE {name} LOGIN PASSWORD '{password}' CONNECTION LIMIT 8;")
-    if not sql(f"SELECT 1 FROM pg_database WHERE datname='{name}'"):
-        sql(f"CREATE DATABASE {name};")
-    sql(f"REVOKE ALL ON DATABASE {name} FROM PUBLIC; GRANT CONNECT ON DATABASE {name} TO {name};")
-    # PostgreSQL puts the role's own schema first on the default search path.
-    sql(f"CREATE SCHEMA IF NOT EXISTS {name}; GRANT USAGE, CREATE ON SCHEMA {name} TO {name};", name)
-    return (f"DB_USER={name}\nDB_NAME={name}\nDB_PASS={password}\nDB_HOST=127.0.0.1\n"
-            f"DB_PORT=54321\nSECRET={credentials['secret']}\nTODO_PREVIEW={branch}\n")
+    # This file is provisioned once, independently of the preview lifecycle.
+    db = json.loads((CONFIG / "preview.credentials").read_text())
+    name = db["database"]
+    if not re.fullmatch("todo_preview_[a-z0-9_]+", name):
+        raise ValueError("Unsafe preview database")
+    key = CONFIG / f"{branch}.key"
+    if not key.exists():
+        write(key, secrets.token_hex(32))
+    return (f"DB_USER={name}\nDB_NAME={name}\nDB_PASS={db['password']}\nDB_HOST=127.0.0.1\n"
+            f"DB_PORT=54321\nSECRET={key.read_text().strip()}\nTODO_PREVIEW={branch}\n")
 
 
 def domain(branch):
@@ -234,22 +215,13 @@ def remove_instance(instance):
 
 
 def stop(branch, active):
-    db = preview_database(branch)  # also rejects main
+    if not RELEASE.fullmatch(branch):
+        raise ValueError(branch)
     old = active.get(branch)
     if old:
         switch({NGINX / f"{branch}.location": None, VHOSTS / f"todo-{branch}.conf": None})
         remove_instance(old["instance"])
-    credentials = CONFIG / f"{branch}.credentials"
-    if credentials.exists():
-        if sql(f"SELECT 1 FROM pg_database WHERE datname='{db}'"):
-            archive = STATE / f"{db}-{int(time.time())}.dump"
-            with archive.open("xb") as output:
-                subprocess.run(["docker", "exec", "pg_container", "sh", "-ec",
-                                'exec pg_dump -Fc -U "$1" -d "$1"', "backup", db],
-                               check=True, stdout=output, timeout=60)
-        sql(f"DROP DATABASE IF EXISTS {db} WITH (FORCE);")
-        sql(f"DROP ROLE IF EXISTS {db};")
-        credentials.unlink()
+    (CONFIG / f"{branch}.key").unlink(missing_ok=True)
     (STATE / f"{branch}.json").unlink(missing_ok=True)
     active.pop(branch, None)
 
