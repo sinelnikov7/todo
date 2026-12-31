@@ -34,9 +34,18 @@ section details{margin:18px 0;border:1px solid var(--rule);border-radius:8px;ove
 @media(max-width:940px){aside{display:none}main{margin:auto;padding:30px 6vw 80px;max-width:860px}main>details{display:block;margin:20px 0;border-block:1px solid var(--rule);padding:12px 0}summary{cursor:pointer;color:var(--sea);font-weight:600}}
 @media(max-width:580px){main{padding:24px 17px 80px}body{font-size:15px}.fields{grid-template-columns:1fr}.settings{padding:17px}table,tbody,tr,td{display:block}tr{margin-bottom:15px;border-bottom:1px solid var(--rule);padding-bottom:10px}td{padding:6px 0;border:none}td:first-child{font-weight:600}thead{display:none}td:before{content:attr(data-caption);display:block;text-transform:uppercase;color:var(--soft);font-size:11px;letter-spacing:.06em;font-weight:600}pre code{padding:12px;font-size:13px}pre button{padding:9px 10px}section{margin-top:32px;padding-top:26px}}
 @media print{aside,main>details,button,.settings,.kicker{display:none}body{font-size:10pt}main{margin:0;padding:0;max-width:none}pre,pre header,pre code{white-space:pre-wrap;overflow-wrap:anywhere;overflow:visible;color:#162739;background:#f2f4f7;font-size:9pt}section{margin:16pt 0 0;padding-top:15pt}h1{font-size:25pt}h2{font-size:19pt}h3{font-size:14pt}table{font-size:9.5pt}pre,tr,blockquote{break-inside:avoid}section details{overflow:visible}section details pre{break-inside:auto}section details pre code{max-height:none;white-space:pre-wrap;overflow:visible}h2,h3{break-after:avoid}}
+#nginx-files{display:block;scroll-margin-top:12px}
+.scenes{display:flex;flex-wrap:wrap;gap:6px;margin:18px 0 0}
+.scenes button{font-size:14px;min-height:44px;background:#f1f5f8;color:#354965;padding:9px 13px;border:1px solid #dce5ec}
+.scenes button[aria-pressed=true]{background:var(--sea);border-color:var(--sea);color:white;box-shadow:inset 0 -3px 0 #064b41}
+.case-content article{border-inline-start:3px solid #168a74;padding:1px 0 1px 18px;margin:16px 0}
+.case-content h4{margin:0;font-size:17px;color:var(--sea)}
+@media screen{.scene-ready h4{display:none}}
+@media(max-width:580px){.case-content article{padding-left:12px}.scenes button{flex:auto;font-size:13px}}
+@media print{.scenes{display:none}.case-content article[hidden]{display:block!important}}
 </style></head>
 <body id="top">
-<aside><a class="logo" href="#top"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="7" cy="6" r="3.5"/><circle cx="25" cy="10" r="3.5"/><circle cx="7" cy="26" r="3.5"/><path d="M7 10v12M25 14c0 11-18 0-18 9"/></svg>Путь релиза</a><nav><a href="#flow"><span>01</span>Принцип работы</a><a href="#repo"><span>02</span>Репозиторий</a><a href="#actions"><span>↳</span>GitHub Actions</a><a href="#server"><span>03</span>DNS и сервер</a><a href="#database"><span>04</span>PostgreSQL</a><a href="#secrets"><span>05</span>SSH и секреты</a><a href="#https"><span>06</span>Nginx и HTTPS</a><a href="#systemd"><span>07</span>Автодеплой</a><a href="#first"><span>08</span>Первая публикация</a><a href="#preview"><span>09</span>Стенд и слияние</a><a href="#adapt"><span>10</span>Перенос в свой проект</a><a href="#help"><span>11</span>Диагностика</a></nav>
+<aside><a class="logo" href="#top"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="7" cy="6" r="3.5"/><circle cx="25" cy="10" r="3.5"/><circle cx="7" cy="26" r="3.5"/><path d="M7 10v12M25 14c0 11-18 0-18 9"/></svg>Путь релиза</a><nav><a href="#flow"><span>01</span>Принцип работы</a><a href="#lifecycle"><span>↳</span>Один релиз по шагам</a><a href="#repo"><span>02</span>Репозиторий</a><a href="#actions"><span>↳</span>GitHub Actions</a><a href="#server"><span>03</span>DNS и сервер</a><a href="#database"><span>04</span>PostgreSQL</a><a href="#secrets"><span>05</span>SSH и секреты</a><a href="#https"><span>06</span>Nginx и HTTPS</a><a href="#systemd"><span>07</span>Автодеплой</a><a href="#first"><span>08</span>Первая публикация</a><a href="#preview"><span>09</span>Стенд и слияние</a><a href="#adapt"><span>10</span>Перенос в свой проект</a><a href="#help"><span>11</span>Диагностика</a></nav>
 <footer><button type="button" onclick="window.print()">Печать / Сохранить PDF</button><p>FastAPI · PostgreSQL<br>GitHub Actions · Ubuntu</p></footer></aside>
 <main><div class="kicker">Практическое руководство · 11 шагов</div>
 <article><h1>CI/CD с нуля для своего проекта</h1>
@@ -73,8 +82,8 @@ VPS → systemd timer → deploy.py → новый процесс → прове
 </tr>
 </thead>
 <tbody><tr>
-<td>Push в <code>release-001</code></td>
-<td>Тесты, затем стенд <code>https://release-001.app.example.com/</code></td>
+<td>Push в <code>release-002</code></td>
+<td>Тесты, затем стенд <code>https://release-002.app.example.com/</code></td>
 </tr>
 <tr>
 <td>Ещё один push в ту же ветку</td>
@@ -99,6 +108,79 @@ VPS → systemd timer → deploy.py → новый процесс → прове
 </tbody></table>
 <p>Код забирает сам VPS через публичный GitHub API и Git. Через SSH GitHub передаёт только конфигурацию продакшена. Приватный ключ администратора в GitHub не нужен.</p>
 <p><strong>Границы примера.</strong> На одном VPS работают прод и до двух тестовых стендов. Стенды публичные. Выдавай право записи в репозиторий только доверенным участникам. Их код сможет работать на сервере и читать общие тестовые данные. Не используй реальные клиентские данные, боевую почту и платёжные ключи на стендах.</p>
+<div id="lifecycle"><h3>Что происходит с одной веткой от push до удаления</h3>
+<p>Представь, что <code>main</code> уже работает на порту <code>18200</code>. В ветке <code>release-002</code> ты поменял ответ приложения с <code>Version 1</code> на <code>Version 2</code> и хочешь показать результат коллеге. Разберём, как обновляется сайт. Номера заявок, порты и SHA в примере условные. Повторить эксперимент на своём сервере можно в <a href="#preview">шаге 9</a>.</p>
+<div class="scenes" role="group" aria-label="Что произошло с веткой"><button type="button" aria-controls="case-0" aria-pressed="true">Первый push</button><button type="button" aria-controls="case-1" aria-pressed="false">Повторный push</button><button type="button" aria-controls="case-2" aria-pressed="false">Ошибка</button><button type="button" aria-controls="case-3" aria-pressed="false">Слияние</button><button type="button" aria-controls="case-4" aria-pressed="false">Закрытие без выпуска</button></div><div class="case-content" aria-live="polite"><article id="case-0"><h4>Первый push</h4>
+<p><strong>Ты выполняешь <code>git push -u origin release-002</code>. В какой момент появляется сайт?</strong></p>
+<p>Сразу после push на GitHub уже есть ветка, но на VPS пока ничего не изменилось. Сначала <code>checks</code> должен пройти тесты. Затем <code>preview / publish</code> создаёт заявку. Допустим, GitHub присвоил ей номер <code>401</code>.</p>
+<p>Сервер получает заявку, проверяет SHA и запускает копию приложения под именем <code>web401</code>. Для неё он выбирает свободный порт <code>18201</code>. Только после локальной проверки скрипт создаёт два файла Nginx и перечитывает конфигурацию.</p>
+<pre><code class="language-text">app.example.com              → 18200 → web400 → ship_prod
+release-002.app.example.com  → 18201 → web401 → ship_preview
+</code></pre>
+<p>Открой <code>https://release-002.app.example.com/</code>. Твой коллега увидит <code>Version 2</code>, а посетители основного сайта — <code>Version 1</code>. Компьютер можно выключить, потому что обе копии приложения работают на VPS.</p>
+</article>
+<article id="case-1"><h4>Повторный push</h4>
+<p><strong>Ты исправил опечатку, создал следующий коммит и снова выполнил <code>git push</code>. Нужно ли присылать коллеге новую ссылку?</strong></p>
+<p>Ссылка остаётся прежней. Теперь заявка <code>402</code> запускает процесс <code>web402</code>. Порт <code>18201</code> пока занят старой версией. Новая получает <code>18202</code> и проходит проверку, пока коллега продолжает открывать <code>web401</code>.</p>
+<pre><code class="language-text">До переключения     Nginx → 18201 → web401
+Проверка на VPS             18202 → web402
+После переключения  Nginx → 18202 → web402
+</code></pre>
+<p>В <code>ship-release-002.conf</code> меняется порт. Файл <code>release-002.location</code> записывается по тому же пути с прежним адресом. Когда сайт по HTTPS подтвердит новый SHA, скрипт сохранит новое состояние ветки и остановит <code>web401</code>. Данные в <code>ship_preview</code> останутся.</p>
+<p>Если запустить workflow повторно для <strong>того же SHA уже работающего стенда</strong>, скрипт проверит сайт и завершится без замены процесса. Для <code>main</code> новая заявка с тем же SHA позволяет применить обновлённые секреты.</p>
+</article>
+<article id="case-2"><h4>Ошибка</h4>
+<p><strong>Ты отправил ещё один коммит. Actions показывает ошибку, а сайт открывается. Как узнать, какая версия работает?</strong></p>
+<p>Сначала найди первое красное задание. Момент сбоя определяет, что успело измениться.</p>
+<table>
+<thead>
+<tr>
+<th>Где произошёл сбой</th>
+<th>Что случилось на VPS</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>checks</code></td>
+<td>Заявку на публикацию этого коммита ещё не создавали. Работает <code>web402</code></td>
+</tr>
+<tr>
+<td>Новая копия не подключилась к БД</td>
+<td>Локальная проверка не прошла. Nginx по-прежнему направляет запросы на <code>18202</code></td>
+</tr>
+<tr>
+<td>Ошибка при проверке HTTPS внутри <code>switch()</code></td>
+<td>Скрипт пытается вернуть прежние файлы Nginx и заново их загрузить</td>
+</tr>
+<tr>
+<td>Только финальная проверка в GitHub не дождалась ответа</td>
+<td>Сервер мог уже переключиться. Проверь SHA на самом сайте</td>
+</tr>
+</tbody></table>
+<pre><code class="language-powershell">git rev-parse HEAD
+(Invoke-RestMethod https://release-002.app.example.com/healthz).revision
+</code></pre>
+<p>Первая команда показывает коммит в открытой локальной ветке, вторая — коммит, отвечающий через HTTPS. Для сравнения перейди в <code>release-002</code> и убедись, что локальный коммит отправлен в GitHub. Если это первая публикация и она сорвалась, предыдущей версии стенда может ещё не быть.</p>
+</article>
+<article id="case-3"><h4>Слияние</h4>
+<p><strong>Стенд проверен. Почему после слияния в Actions появился ещё один запуск?</strong></p>
+<p>Вернёмся к успешному второму push. В PR GitHub проверяет, как код ветки будет работать вместе с текущей <code>main</code>. Задание <code>merge</code> дополнительно ждёт, пока стенд подтвердит именно последний коммит ветки. После слияния у <code>main</code> появляется собственный SHA. Для него стартует отдельный запуск.</p>
+<pre><code class="language-text">PR          → checks → merge
+main        → checks → production-config → production / publish
+Завершение  → подтверждение SHA на основном сайте → уборка стенда
+</code></pre>
+<p>Для продакшена создаётся новый процесс со своими настройками и подключением к <code>ship_prod</code>. Основной сайт теперь отвечает <code>Version 2</code>. В приложении с задачами все записи, созданные на стенде при проверке, остались бы в <code>ship_preview</code>.</p>
+<p>Если PR уже помечен <code>Merged</code>, а на сайте всё ещё <code>Version 1</code>, открой запуск для <code>main</code>. Статус PR подтверждает, что код попал в основную ветку. Выход версии на сайт проверяй через <a href="#first">сравнение SHA</a>.</p>
+</article>
+<article id="case-4"><h4>Закрытие без выпуска</h4>
+<p><strong>Что произойдёт, если передумать и закрыть PR без слияния?</strong></p>
+<p>Допустим, вместо выпуска ты закрыл PR. Задание <code>stop-preview</code> отправляет заявку <code>ship-stop</code>. При удалении самой ветки сервер также обнаружит её отсутствие при очередной сверке с GitHub.</p>
+<ul>
+<li><code>stop()</code> удалит оба маршрута Nginx. Короткий адрес <code>/release-002/</code> начнёт возвращать 404.</li>
+<li><code>remove_instance()</code> остановит веб-службу, уберёт файлы приложения и настройки этого экземпляра.</li>
+<li>Скрипт удалит состояние ветки и её ключ <code>release-002.key</code>. Основной сайт и общая тестовая БД сохранятся.</li>
+</ul>
+<p>Для следующей ветки <code>release-003</code> появится своя пара файлов Nginx. Приложение подключится к прежней <code>ship_preview</code>. DNS по-прежнему отвечает для старого поддомена из-за маски <code>*.app</code>. Сертификат на диске тоже может остаться. Ни один из этих признаков сам по себе не означает, что старый процесс ещё работает.</p>
+</article></div></div>
 </section><section id="repo"><h2>2. Создай проект и подключи GitHub Actions</h2>
 <p><strong>На компьютере.</strong> Понадобятся Git, Python 3.10+ для генератора и OpenSSH. Примеры для компьютера написаны под PowerShell, для сервера — под Bash. Команды с доменом и именем репозитория выполняй со своими значениями.</p>
 <table>
@@ -621,6 +703,27 @@ jobs:
 </tr>
 </tbody></table>
 <p>Если после push в ветку с открытым PR видишь два запуска, проверь столбец события. Один публикует стенд для ветки, второй проверяет потенциальный результат слияния с <code>main</code>.</p>
+<h3>Что именно GitHub отправил серверу?</h3>
+<p>Возьмём первый push в <code>release-002</code>. Когда тесты прошли, <code>deploy.yml</code> создаёт в GitHub запись о публикации. Вот несколько полей из возможного ответа API. Числа и SHA взяты для примера.</p>
+<pre><code class="language-json">{
+  &quot;id&quot;: 401,
+  &quot;environment&quot;: &quot;release-002&quot;,
+  &quot;task&quot;: &quot;ship-deploy&quot;,
+  &quot;sha&quot;: &quot;a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2&quot;
+}
+</code></pre>
+<ul>
+<li><code>environment</code> отвечает на вопрос «Какой сайт обновить?». Для этой заявки сервер выберет поддомен <code>release-002.app.example.com</code>.</li>
+<li><code>sha</code> отвечает на вопрос «Какой код должен там работать?». Если ветка уже ушла вперёд, старая заявка не подойдёт.</li>
+<li><code>id</code> отличает одну публикацию от другой. Из числа <code>401</code> получится имя экземпляра <code>web401</code>, даже если ты несколько раз публикуешь одну и ту же ветку.</li>
+<li><code>task</code> говорит, что сделать. Для публикации используется <code>ship-deploy</code>, для остановки — <code>ship-stop</code>.</li>
+</ul>
+<p>Где в этом JSON адрес сервера и пароль SSH? Их здесь нет. VPS сам опрашивает API, видит заявку и скачивает код из Git. Чтобы увидеть реальные номера публикаций своего публичного репозитория, после первого push ветки выполни в PowerShell следующее.</p>
+<pre><code class="language-powershell">$url = &#39;https://api.github.com/repos/example-owner/example-app/deployments?environment=release-002&amp;per_page=5&#39;
+$deployments = Invoke-RestMethod $url
+$deployments | Select-Object id, environment, task, sha
+</code></pre>
+<p>Если список пуст, проверь название ветки и шаг <code>Publish deployment request</code> в Actions. До успешного завершения <code>checks</code> новая заявка на стенд не появится.</p>
 </section><section id="server"><h2>3. Направь домены на VPS и подготовь Linux</h2>
 <p><strong>У владельца DNS-зоны.</strong> Если зоной служит <code>example.com</code>, создай две записи типа A. Для домена в корне зоны вместо <code>app</code> и <code>*.app</code> используй <code>@</code> и <code>*</code>.</p>
 <table>
@@ -645,9 +748,12 @@ jobs:
 <p>Если у провайдера есть проксирование, для этого примера выбери DNS only. Удали ошибочную AAAA-запись или настрой IPv6 на том же сервере. Нужен входящий TCP на 80 и 443 из интернета, а также SSH на 22 от администратора и GitHub Actions. Порты 5432 и 18200–18209 оставь внутренними. Серверу нужен исходящий HTTPS к GitHub, PyPI, Let&#39;s Encrypt и собственному домену.</p>
 <p><strong>PowerShell.</strong> Оба запроса должны вернуть адрес твоего VPS. Перед первым входом сверь отпечаток SSH с консолью хостинг-провайдера.</p>
 <pre><code class="language-powershell">Resolve-DnsName app.example.com -Type A
-Resolve-DnsName release-001.app.example.com -Type A
+Resolve-DnsName release-002.app.example.com -Type A
 ssh admin@app.example.com
 </code></pre>
+<h3>Почему поддомен уже отвечает в DNS, хотя ветку ещё не создавали?</h3>
+<p>Проверь любое ещё не занятое имя, например <code>release-987654.app.example.com</code>. Если wildcard-запись <code>*.app</code> настроена, DNS уже знает IP сервера. Для каждой ветки добавлять A-запись вручную не придётся.</p>
+<p>Чтобы по этому имени открылась нужная страница, нужны ещё три вещи. Certbot получает сертификат для конкретного имени, Nginx связывает его с портом, а Uvicorn на этом порту запускает код ветки. Поэтому успешный <code>Resolve-DnsName</code> проверяет только первый шаг. Готовность сайта подтверждает <code>/healthz</code> с нужным SHA.</p>
 <p><strong>На сервере.</strong> Далее команды в блоках Bash выполняются в оболочке администратора. После повторного подключения вернись в указанную папку.</p>
 <pre><code class="language-bash">sudo -i
 apt-get update
@@ -692,6 +798,10 @@ install -m 644 requirements-web.txt /opt/ship/requirements-web.txt
 <td>Постоянная боевая база</td>
 </tr>
 </tbody></table>
+<h3>Создаётся ли новая база при каждом push?</h3>
+<p><strong>Только для автотестов.</strong> Во время <code>checks</code> GitHub поднимает временный PostgreSQL и удаляет его после завершения задания. На VPS обе базы ты создашь один раз. Функция <code>prepare_preview()</code> подставляет в настройки каждого стенда одинаковые значения <code>DB_NAME=ship_preview</code> и <code>DB_USER=ship_preview</code>. Пароль берётся из одного файла <code>/etc/ship/preview.password</code>.</p>
+<p>Например, в приложении с задачами ты создал на <code>release-002</code> задачу «Купить билеты». Открыв <code>release-003</code> под тем же тестовым пользователем, ты увидишь её там. Удалишь задачу во втором стенде — после обновления она исчезнет и в первом. Закрытие стенда само по себе записи не удаляет.</p>
+<p>А вот ключ <code>APP_SECRET</code> у стендов разный. Для ветки <code>release-002</code> скрипт создаёт файл <code>/etc/ship/release-002.key</code>. При очередном push ключ остаётся прежним. При удалении стенда он удаляется. Если приложение подписывает этим ключом сессии, после повторного создания стенда понадобится снова войти.</p>
 <p><strong>На своём компьютере</strong> создай три разных значения по 64 шестнадцатеричных символа в нижнем регистре. Сохрани в менеджере паролей по порядку — пароль <code>ship_prod</code>, пароль <code>ship_preview</code>, ключ приложения <code>APP_SECRET</code>. Запускай в приватном терминале, не отправляй вывод в чат или Git.</p>
 <pre><code class="language-powershell">python -c &quot;import secrets; print(*[secrets.token_hex(32) for i in range(3)], sep=&#39;\n&#39;)&quot;
 </code></pre>
@@ -754,6 +864,29 @@ awk &#39;{print &quot;app.example.com&quot;, $1, $2}&#39; /etc/ssh/ssh_host_ed25
 <pre><code class="language-powershell">Get-Content -Raw &quot;$HOME\.ssh\ship-production-config&quot; | Set-Clipboard
 </code></pre>
 <p>GitHub скрывает сохранённые значения. Пустое поле <strong>Update secret</strong> предназначено для замены. В этом примере секреты читает только задание <code>production-config</code> из <code>main</code>. При смене пароля согласуй изменение с самим PostgreSQL, затем заново запусти публикацию <code>main</code>. <a href="https://docs.github.com/en/actions/concepts/security/secrets">Как GitHub использует секреты</a>.</p>
+<h3>Зачем нужны два SSH-ключа и где потом лежат настройки?</h3>
+<p>Представь, что задание <code>production-config</code> подключается к VPS. Сначала GitHub должен убедиться, что подключился к твоему серверу. Потом сервер должен понять, что получившемуся соединению разрешено передавать настройки.</p>
+<table>
+<thead>
+<tr>
+<th>Кто кого проверяет</th>
+<th>Какие файлы участвуют</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>GitHub проверяет VPS</td>
+<td><code>SHIP_KNOWN_HOSTS</code> содержит публичный ключ хоста. Он берётся из <code>/etc/ssh/ssh_host_ed25519_key.pub</code></td>
+</tr>
+<tr>
+<td>VPS проверяет задание GitHub</td>
+<td>У задания есть приватный <code>SHIP_CONFIG_KEY</code>. Соответствующая публичная часть хранится в <code>/var/lib/ship-config/.ssh/authorized_keys</code></td>
+</tr>
+</tbody></table>
+<p>После подключения SSH запускает только <code>runtime_config.py</code>. Скрипт проверяет формат настроек и привязку к коммиту, затем сохраняет ожидающую конфигурацию в <code>/var/lib/ship-config/inbox/pending.json</code>. В файле есть секреты. Не публикуй его содержимое в журналах или скриншотах.</p>
+<p>Допустим, заявка для <code>main</code> получила номер <code>400</code>. При совпадении SHA скрипт создаёт <code>/etc/ship/web400.env</code> и запускает приложение. Когда новая версия отвечает по HTTPS, <code>/etc/ship/production.env</code> становится ссылкой на <code>web400.env</code>, а ожидающий файл удаляется.</p>
+<p><strong>Почему после смены секрета сайт работает по-старому?</strong> GitHub хранит новое значение, а уже запущенный процесс продолжает пользоваться прежним окружением. Запусти <code>Ship CI/CD → Run workflow → main</code>. Проверить, на какой файл ссылается действующая конфигурация, можно без вывода секретов.</p>
+<pre><code class="language-bash">readlink /etc/ship/production.env
+</code></pre>
 </section><section id="https"><h2>6. Настрой Nginx и HTTPS</h2>
 <h3>Что именно лежит в Nginx</h3>
 <p>В примере основной сайт слушает <code>443</code>, а приложение доступно Nginx по внутреннему порту. Когда ты открываешь <code>https://release-002.app.example.com/healthz</code>, браузер отправляет запрос на тот же VPS, что и для основного сайта. По имени хоста Nginx выбирает блок <code>server</code>, по пути — блок <code>location</code>. <a href="https://nginx.org/en/docs/http/request_processing.html">Как Nginx обрабатывает запрос</a>.</p>
@@ -783,12 +916,12 @@ awk &#39;{print &quot;app.example.com&quot;, $1, $2}&#39; /etc/ssh/ssh_host_ed25
 <tr>
 <td><code>/etc/nginx/ship/release-002.location</code></td>
 <td><code>deploy.py</code></td>
-<td>При открытии, обновлении и закрытии стенда</td>
+<td>Создаётся для ветки и удаляется при закрытии</td>
 </tr>
 <tr>
 <td><code>/etc/nginx/conf.d/ship-release-002.conf</code></td>
 <td><code>deploy.py</code></td>
-<td>При открытии, обновлении и закрытии стенда</td>
+<td>Создаётся для ветки и удаляется при закрытии</td>
 </tr>
 </tbody></table>
 <p>Первые два файла приведены целиком. Следующие три показывают пример после деплоя <code>main</code> и <code>release-002</code>. Порты 18200 и 18201 выбраны для иллюстрации. Реальные значения определяет <code>deploy.py</code>. Не закрепляй их вручную и не дублируй блоки из примеров в <code>nginx.conf</code>.</p>
@@ -830,6 +963,60 @@ awk &#39;{print &quot;app.example.com&quot;, $1, $2}&#39; /etc/ssh/ssh_host_ed25
 <pre><code class="language-nginx">proxy_pass http://127.0.0.1:18200;
 </code></pre>
 <p>Это одна директива внутри <code>location /</code>. Для запроса <code>https://app.example.com/healthz</code> получится <code>http://127.0.0.1:18200/healthz</code>. При следующем релизе порт может измениться. Публичный адрес остаётся прежним.</p>
+<p><a id="nginx-files"></a></p>
+<h3>Нужно ли создавать .location вручную при каждом push?</h3>
+<p><strong>Один раз</strong> ты устанавливаешь <code>ship-main.conf</code>. В нём уже есть строка <code>include /etc/nginx/ship/*.location;</code>. Звёздочка означает, что при загрузке конфигурации Nginx прочитает все подходящие файлы из этой папки. При первой установке папка может быть пустой.</p>
+<p><strong>Для каждой новой ветки</strong> скрипт создаёт свою пару файлов после проверки нового процесса. Посмотри, как это устроено внутри <code>routes()</code> в <code>ops/deploy.py</code>. Вот одна запись из словаря, который она возвращает.</p>
+<pre><code class="language-python">NGINX / f&quot;{branch}.location&quot;: (
+    f&quot;location = /{branch} {{ return 302 https://{host}/; }}\n&quot;
+    f&quot;location = /{branch}/ {{ return 302 https://{host}/; }}\n&quot;),
+</code></pre>
+<p>Слева от двоеточия Python собирает имя файла. Справа — текст, который нужно туда записать. При <code>branch = &quot;release-002&quot;</code> и <code>host = &quot;release-002.app.example.com&quot;</code> получатся две строки <code>location</code> из примера ниже. За запись на диск отвечает <code>switch()</code>. Само создание файла ещё не переключает трафик. Для этого <code>reload_nginx()</code> последовательно выполняет <code>nginx -t</code> и <code>systemctl reload nginx</code>.</p>
+<p>Представь, что одновременно работают два стенда. Вот что будет на диске после публикации <code>release-003</code> рядом с <code>release-002</code>.</p>
+<pre><code class="language-text">/etc/nginx/
+├── conf.d/
+│   ├── ship-http.conf
+│   ├── ship-main.conf
+│   ├── ship-release-002.conf
+│   └── ship-release-003.conf
+└── ship/
+    ├── production.upstream
+    ├── release-002.location
+    └── release-003.location
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Что ты сделал</th>
+<th>Что поменяется в Nginx</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Создал ветку только на компьютере</td>
+<td>Ничего. Сервер о ней ещё не знает</td>
+</tr>
+<tr>
+<td>Впервые опубликовал <code>release-002</code></td>
+<td>Появятся <code>release-002.location</code> и <code>ship-release-002.conf</code></td>
+</tr>
+<tr>
+<td>Обновил код в <code>release-002</code></td>
+<td>Обновятся файлы с теми же именами. Адрес сохранится, внутренний порт поменяется</td>
+</tr>
+<tr>
+<td>Опубликовал <code>release-003</code></td>
+<td>Добавится вторая пара. Основной <code>ship-main.conf</code> останется прежним</td>
+</tr>
+<tr>
+<td>Закрыл PR для <code>release-002</code></td>
+<td>После уборки исчезнут только два файла этого стенда. <code>release-003</code> продолжит работать</td>
+</tr>
+<tr>
+<td>Обновил <code>main</code></td>
+<td>Изменится содержимое <code>production.upstream</code></td>
+</tr>
+</tbody></table>
+<p><strong>Зачем нужны оба файла?</strong> Если убрать только <code>release-002.location</code>, короткая ссылка на основном сайте перестанет перенаправлять посетителя. Прямой поддомен всё ещё сможет работать через <code>ship-release-002.conf</code>. Если оставить только перенаправление, браузер получит адрес, но у Nginx не будет отдельного HTTPS-блока для этого стенда. Поэтому <code>stop()</code> удаляет оба файла вместе.</p>
 <h3>Отдельный адрес релиза</h3>
 <p><code>/etc/nginx/ship/release-002.location</code></p>
 <pre><code class="language-nginx">location = /release-002 { return 302 https://release-002.app.example.com/; }
@@ -855,7 +1042,7 @@ location = /release-002/ { return 302 https://release-002.app.example.com/; }
 </code></pre>
 <p>Здесь <code>proxy_pass</code> отправляет запрос внутреннему процессу приложения. Адрес в браузере остаётся <code>release-002.app.example.com</code>. Путь <code>/healthz</code> дойдёт до процесса на <code>127.0.0.1:18201</code>. <code>no-store</code> просит браузер не сохранять ответы, <code>noindex</code> просит поисковых роботов не индексировать стенд. Стенд остаётся публичным. <code>client_max_body_size 1m</code> ограничивает размер тела запроса. Для загрузки крупных файлов измени шаблон <code>routes()</code> в <code>ops/deploy.py</code> и установи проверенную копию скрипта.</p>
 <h3>Как посмотреть конфигурацию своего сервера</h3>
-<p><strong>На VPS после создания стенда.</strong> Если у тебя запущен <code>release-001</code>, укажи его в первой строке. <code>nginx -t</code> проверяет конфигурацию на диске. <code>nginx -T</code> дополнительно выводит содержимое подключаемых файлов. Пайп с <code>grep</code> оставляет только относящиеся к маршрутизации строки. <a href="https://nginx.org/en/docs/switches.html">Параметры Nginx</a>.</p>
+<p><strong>На VPS после создания стенда.</strong> Если запущена другая ветка, подставь её имя в первой строке. <code>nginx -t</code> проверяет конфигурацию на диске. <code>nginx -T</code> дополнительно выводит содержимое подключаемых файлов. Пайп с <code>grep</code> оставляет только относящиеся к маршрутизации строки. <a href="https://nginx.org/en/docs/switches.html">Параметры Nginx</a>.</p>
 <pre><code class="language-bash">branch=release-002
 nginx -t
 nginx -T | grep -E &#39;^# configuration file /etc/nginx/(conf.d/ship-|ship/)|server_name |proxy_pass |include /etc/nginx/ship/&#39;
@@ -908,12 +1095,89 @@ systemctl list-timers ship-cd.timer
 systemctl start ship-cd.service
 journalctl -u ship-cd.service -n 25 --no-pager
 </code></pre>
-<ul>
-<li><code>ship-cd.timer</code> инициирует проверку примерно через 80 секунд после предыдущей. Служба <code>ship-cd.service</code> завершает работу после каждого опроса. Для неё состояние <code>inactive (dead)</code> после успешного запуска нормально.</li>
-<li><code>deploy.py</code> читает <a href="https://docs.github.com/en/rest/deployments/deployments#create-a-deployment">GitHub Deployments</a>. Он проверяет автора, статус <code>in_progress</code>, актуальность запроса и совпадение SHA с веткой. Заявки старше 9 минут пропускаются.</li>
-<li>Код приложения копируется в <code>/opt/ship/releases/web&lt;ID&gt;/app</code>. Служба <code>ship-web@web&lt;ID&gt;.service</code> запускает Uvicorn под отдельным динамическим пользователем. Номер порта выбирается из диапазона 18200–18209.</li>
-<li>Новый процесс должен ответить локально, затем через HTTPS. Если проверка после переключения провалится, скрипт попытается восстановить прежние маршруты Nginx. Данные в PostgreSQL он не откатывает.</li>
-</ul>
+<h3>Почему сервер сам замечает push, даже если ты вышел из SSH?</h3>
+<p>При установке ты включил <code>ship-cd.timer</code>. Сам GitHub сохраняет заявку на деплой. Локальный таймер на VPS периодически запускает программу, которая проверяет список заявок. Эти три файла отвечают за разные части процесса.</p>
+<p><strong>1. Кто решает, когда проверить GitHub?</strong> Открой <code>/etc/systemd/system/ship-cd.timer</code>.</p>
+<pre><code class="language-ini">[Unit]
+Description=Check Ship GitHub deployments
+
+[Timer]
+OnBootSec=45s
+OnUnitInactiveSec=80s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
+</code></pre>
+<p><code>OnBootSec=45s</code> задаёт первый запуск относительно загрузки сервера. <code>OnUnitInactiveSec=80s</code> отсчитывает паузу с момента завершения предыдущей проверки. Если проверка заняла 20 секунд, между началами двух опросов пройдёт примерно 100 секунд. <code>AccuracySec</code> даёт systemd небольшой допуск. Поэтому новый стенд появляется с задержкой. <a href="https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html">Как работают таймеры systemd</a>.</p>
+<p><strong>2. Как таймер узнаёт, какой Python-файл вызвать?</strong> По совпадающему имени <code>ship-cd</code> он запускает <code>/etc/systemd/system/ship-cd.service</code>.</p>
+<pre><code class="language-ini">[Unit]
+Description=Reconcile Ship deployments from GitHub
+Wants=network-online.target
+After=network-online.target nginx.service postgresql.service
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/usr/bin/python3 -I /opt/ship/deploy.py
+TimeoutStartSec=420
+</code></pre>
+<p><code>ExecStart</code> показывает команду. <code>Type=oneshot</code> означает, что после одного прохода скрипт завершается. Поэтому одновременно можно видеть активный таймер и <code>inactive (dead)</code> у службы опроса. Работа сайта от этого не прекращается. <a href="https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html">Типы служб systemd</a>.</p>
+<p><strong>3. Кто держит сайт запущенным?</strong> Для каждой публикации <code>deploy.py</code> создаёт экземпляр по одному шаблону <code>/etc/systemd/system/ship-web@.service</code>. Вот его начало.</p>
+<pre><code class="language-ini">[Unit]
+Description=Ship web instance %i
+Wants=network-online.target postgresql.service
+After=network-online.target postgresql.service
+
+[Service]
+DynamicUser=yes
+WorkingDirectory=/opt/ship/releases/%i
+EnvironmentFile=/etc/ship/%i.env
+ExecStart=/opt/ship/venv/bin/python -B -m uvicorn app.main:app --host 127.0.0.1 --port ${SHIP_PORT} --no-access-log
+Restart=on-failure
+</code></pre>
+<p>Для заявки <code>401</code> скрипт выполняет <code>systemctl start ship-web@web401.service</code>. Часть после <code>@</code> подставляется вместо <code>%i</code>. Остальные параметры берутся из файла окружения. <a href="https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html">Шаблоны служб systemd</a>.</p>
+<table>
+<thead>
+<tr>
+<th>Что написано в шаблоне</th>
+<th>Во что это превращается</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>WorkingDirectory=/opt/ship/releases/%i</code></td>
+<td>Рабочая папка <code>/opt/ship/releases/web401</code></td>
+</tr>
+<tr>
+<td><code>EnvironmentFile=/etc/ship/%i.env</code></td>
+<td>Настройки именно этого процесса в <code>/etc/ship/web401.env</code></td>
+</tr>
+<tr>
+<td><code>app.main:app</code></td>
+<td>Объект <code>app</code> из файла <code>app/main.py</code></td>
+</tr>
+<tr>
+<td><code>--port ${SHIP_PORT}</code></td>
+<td>В нашем примере <code>--port 18201</code></td>
+</tr>
+<tr>
+<td><code>Restart=on-failure</code></td>
+<td>При аварийном завершении systemd попробует запустить процесс снова</td>
+</tr>
+</tbody></table>
+<h3>Что делает deploy.py между двумя проверками?</h3>
+<p>Функция <code>reconcile()</code> читает список веток и последние заявки из <a href="https://docs.github.com/en/rest/deployments/deployments#create-a-deployment">GitHub Deployments</a>. Для публикации она рассматривает только свежие заявки от <code>github-actions[bot]</code> со статусом <code>in_progress</code> и актуальным SHA. Заявки старше девяти минут пропускаются.</p>
+<p>Представь, что за минуту ты отправил коммиты A и B. Пока сервер готовил A, GitHub уже получил B. Прямо перед переключением <code>deploy()</code> ещё раз проверяет ветку. Если там уже B, скрипт отменяет публикацию A. Действующая версия продолжит работать, пока B не пройдёт все проверки.</p>
+<p><strong>Где запоминается порт конкретной ветки?</strong> После успешной проверки снаружи <code>deploy()</code> записывает <code>/var/lib/ship-cd/release-002.json</code>. Для заявки <code>401</code> содержимое выглядит примерно так.</p>
+<pre><code class="language-json">{&quot;instance&quot;:&quot;web401&quot;,&quot;sha&quot;:&quot;a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2&quot;,&quot;port&quot;:18201}
+</code></pre>
+<p>При следующем push по этой записи скрипт узнает, какой процесс сейчас обслуживает ветку и кого можно остановить после переключения. Вручную менять порт в JSON не стоит. Запущенный процесс и маршруты Nginx от такой правки останутся прежними.</p>
+<p><strong>Как найти работающий процесс?</strong> На VPS после первого деплоя стенда выполни команды. Они подставят настоящий идентификатор вместо учебного <code>web401</code>.</p>
+<pre><code class="language-bash">instance=$(jq -er &#39;.instance&#39; /var/lib/ship-cd/release-002.json)
+systemctl cat ship-cd.timer ship-cd.service
+systemctl show &quot;ship-web@$instance.service&quot; -p ActiveState -p WorkingDirectory -p MainPID
+</code></pre>
+<p>Для запущенной копии ожидай <code>ActiveState=active</code>, рабочий каталог с тем же идентификатором и ненулевой <code>MainPID</code>. Если записи ещё нет, начни с журнала <code>journalctl -u ship-cd.service -n 60 --no-pager</code>.</p>
 <p><strong>Критерий готовности</strong> — таймер активен, ручной опрос завершился без ошибки. Пока нет запроса на публикацию, веб-процессов может не быть.</p>
 </section><section id="first"><h2>8. Запусти первую публикацию main</h2>
 <p><strong>GitHub → Actions → Ship CI/CD → Run workflow → main → Run workflow</strong>. Если кнопки нет, убедись, что <code>release.yml</code> лежит в <code>.github/workflows/</code> именно в ветке по умолчанию и содержит <code>workflow_dispatch</code>. <a href="https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow">Запуск вручную</a>.</p>
@@ -931,21 +1195,28 @@ $health.status -eq &#39;ok&#39; -and $health.revision -eq (git rev-parse origin/
 Invoke-RestMethod https://app.example.com/
 </code></pre>
 <p>Ожидай <code>True</code>, <code>Version 1</code> и <code>main</code>. Теперь приложение продолжит работать и после выключения компьютера.</p>
+<h3>Зачем проверять SHA, если главная страница уже открылась?</h3>
+<p>Допустим, Nginx по ошибке всё ещё ведёт на старую версию. Страница откроется, и HTTP-код будет <code>200</code>. Даже запрос к БД может пройти успешно. Именно поэтому при запуске <code>deploy.py</code> передаёт новому процессу <code>SHIP_REVISION</code>, а приложение возвращает это значение через <code>/healthz</code>.</p>
+<p>В <code>app/main.py</code> сначала выполняется <code>SELECT 1</code>. Если подключение удалось, сервер отдаст ответ такого вида.</p>
+<pre><code class="language-json">{&quot;status&quot;:&quot;ok&quot;,&quot;revision&quot;:&quot;a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2&quot;}
+</code></pre>
+<p>Скрипт на VPS проверяет новую копию дважды. До переключения он обращается прямо на локальный порт, после переключения — по публичному адресу через Nginx. Затем GitHub проверяет результат из внешней сети. Так можно отличить проблему запуска приложения от ошибки маршрутизации.</p>
+<p>В демо <code>SELECT 1</code> подтверждает доступ к БД. Для приложения с задачами добавь проверку существования нужной таблицы, например <code>SELECT id FROM task LIMIT 0</code>, если таблица называется <code>task</code>. Тогда отсутствие таблицы или колонки <code>id</code> обнаружится до переключения сайта.</p>
 </section><section id="preview"><h2>9. Проверь стенд и автоматическое слияние</h2>
 <p><strong>Сначала создай видимое изменение.</strong> На компьютере из чистой рабочей копии выполни команды.</p>
 <pre><code class="language-powershell">git switch main
 git pull --ff-only origin main
-git switch -c release-001
+git switch -c release-002
 </code></pre>
 <p>В <code>app/main.py</code> измени только текст <code>Version 1</code> на <code>Version 2</code>. Далее отправь ветку.</p>
 <pre><code class="language-powershell">git add app/main.py
 git commit -m &quot;Show Version 2 on preview&quot;
-git push -u origin release-001
+git push -u origin release-002
 </code></pre>
 <p>Дождись зелёных <strong>checks</strong> и <strong>preview / publish</strong>. В сводке задания будет ссылка. Проверь обе версии рядом.</p>
 <pre><code class="language-powershell">Invoke-RestMethod https://app.example.com/
-Invoke-RestMethod https://release-001.app.example.com/
-$preview = Invoke-RestMethod https://release-001.app.example.com/healthz
+Invoke-RestMethod https://release-002.app.example.com/
+$preview = Invoke-RestMethod https://release-002.app.example.com/healthz
 $preview.status -eq &#39;ok&#39; -and $preview.revision -eq (git rev-parse HEAD)
 </code></pre>
 <table>
@@ -959,7 +1230,7 @@ $preview.status -eq &#39;ok&#39; -and $preview.revision -eq (git rev-parse HEAD)
 <tbody><tr>
 <td>Перед PR</td>
 <td><code>Version 1 · main</code></td>
-<td><code>Version 2 · release-001</code></td>
+<td><code>Version 2 · release-002</code></td>
 </tr>
 <tr>
 <td>Пока PR в Draft</td>
@@ -974,13 +1245,13 @@ $preview.status -eq &#39;ok&#39; -and $preview.revision -eq (git rev-parse HEAD)
 </tbody></table>
 <p><strong>Теперь выпусти проверенный код.</strong></p>
 <ol>
-<li>В GitHub открой <strong>Pull requests → New pull request</strong>, выбери <code>base: main</code> и <code>compare: release-001</code>. Начни с <strong>Create draft pull request</strong>, чтобы оставить время на ручные тесты.</li>
+<li>В GitHub открой <strong>Pull requests → New pull request</strong>, выбери <code>base: main</code> и <code>compare: release-002</code>. Начни с <strong>Create draft pull request</strong>, чтобы оставить время на ручные тесты.</li>
 <li>Когда будешь готов выпустить версию, нажми <strong>Ready for review</strong>. Обычный PR сразу запускает этот сценарий. Кнопку Merge вручную нажимать не нужно.</li>
 <li>Задание <code>merge</code> проверяет результат предполагаемого слияния, SHA стенда, базовую ветку и состояние PR. Затем вызывает API слияния. Если <code>main</code> успела измениться, обнови ветку и пройди проверки ещё раз.</li>
 <li>После слияния запускается отдельный workflow для <code>main</code> через <code>workflow_dispatch</code>. Это важно, поскольку push от встроенного <code>GITHUB_TOKEN</code> обычно не создаёт ещё один запуск. <a href="https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow">Правила запуска GitHub Actions</a>.</li>
 <li>Дождись <strong>production / publish</strong> и <strong>stop-preview</strong>. Повтори проверку из шага 8. У слияния собственный SHA. Сравнивай прод с <code>origin/main</code>, а не с последним коммитом релизной ветки.</li>
 </ol>
-<p><strong>Как убрать стенд без выпуска.</strong> Закрой PR без слияния либо удали ненужную удалённую ветку. При следующей сверке сервер уберёт процесс и маршрут. Проверяй <code>curl.exe -I https://app.example.com/release-001/</code>. После удаления ожидается 404. DNS-запись по-прежнему может разрешаться. Данные <code>ship_preview</code> останутся для следующих релизов. Повторный запуск workflow для существующей ветки вернёт стенд.</p>
+<p><strong>Как убрать стенд без выпуска.</strong> Закрой PR без слияния либо удали ненужную удалённую ветку. При следующей сверке сервер уберёт процесс и маршрут. Проверяй <code>curl.exe -I https://app.example.com/release-002/</code>. После удаления ожидается 404. DNS-запись по-прежнему может разрешаться. Данные <code>ship_preview</code> останутся для следующих релизов. Повторный запуск workflow для существующей ветки вернёт стенд.</p>
 <p><strong>Практическое ограничение.</strong> Одновременно доступны два стенда. Допустимы <code>release-1</code>, <code>release-002</code>, <code>release-0.0.2</code> и другие варианты с одной, двумя или тремя группами по 1–6 цифр. Используй тестовые учётные записи. Каждый стенд получает отдельный <code>APP_SECRET</code>, общими остаются данные в PostgreSQL. Отправку писем и внешние интеграции отключи в приложении при непустом <code>SHIP_PREVIEW</code>.</p>
 </section><section id="adapt"><h2>10. Как перенести схему в свой проект</h2>
 <p><strong>Для существующего репозитория</strong> сгенерируй пример из шага 2 в отдельной папке с реальными <code>--repo</code> и <code>--domain</code>. Пропусти <code>git init</code>, <code>remote add</code> и первый push из примера. Работай с копией своего приложения на отдельной ветке. Сначала собери и проверь инфраструктуру, затем включай публикацию.</p>
@@ -1063,15 +1334,15 @@ nginx -t
 df -h /opt/ship
 certbot certificates
 </code></pre>
-<p>После успешного запуска можно сопоставить ветку, сервис и порт, не открывая файлы с секретами. Для основного сайта замени <code>release-001</code> на <code>main</code>.</p>
-<pre><code class="language-bash">branch=release-001
+<p>После успешного запуска можно сопоставить ветку, сервис и порт, не открывая файлы с секретами. Для основного сайта замени <code>release-002</code> на <code>main</code>.</p>
+<pre><code class="language-bash">branch=release-002
 state=&quot;/var/lib/ship-cd/$branch.json&quot;
 jq &#39;{sha, instance, port}&#39; &quot;$state&quot;
 unit=$(jq -r &#39;.instance&#39; &quot;$state&quot;)
 port=$(jq -r &#39;.port&#39; &quot;$state&quot;)
 journalctl -u &quot;ship-web@$unit.service&quot; -n 40 --no-pager
 curl -fsS &quot;http://127.0.0.1:$port/healthz&quot;
-curl -fsS https://release-001.app.example.com/healthz
+curl -fsS https://release-002.app.example.com/healthz
 </code></pre>
 <table>
 <thead>
@@ -1149,11 +1420,11 @@ git push -u origin release-099
 <script>
 const q=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)]
 q("details nav").innerHTML=q("aside nav").innerHTML
-const labels={nginx:"Nginx · конфигурация",yaml:"YAML · GitHub Actions",powershell:"PowerShell · компьютер",bash:"Bash · VPS",python:"Python",text:"Схема"}
+const labels={ini:"systemd · служба или таймер",json:"JSON · пример",nginx:"Nginx · конфигурация",yaml:"YAML · GitHub Actions",powershell:"PowerShell · компьютер",bash:"Bash · VPS",python:"Python",text:"Схема"}
 for(const code of all('pre code')){
  const bar=document.createElement('header'),lang=code.className.slice(9)
  bar.textContent=labels[lang]||lang
- if(lang!=='text'){
+ if(!['text','json'].includes(lang)){
   const copy=document.createElement('button')
   copy.type='button';copy.textContent='Копировать'
   copy.onclick=async()=>{try{await navigator.clipboard.writeText(code.textContent.trimEnd());copy.textContent='Скопировано'}catch{
@@ -1169,11 +1440,11 @@ for(const t of all("table")){
 }
 all("input[type=checkbox]").forEach(c=>{c.disabled=false;c.setAttribute('aria-label',c.closest('li').textContent.trim())})
 function active(){
- const section=all("section, #actions").filter(s=>s.getBoundingClientRect().top<=100).pop()
+ const section=all("section, #lifecycle, #actions").filter(s=>s.getBoundingClientRect().top<=100).pop()
  all('nav a').forEach(el=>el.classList.toggle('active',!!section&&el.hash==='#'+section.id))
 }
 addEventListener('scroll',active,{passive:true});active()
-const commands=all('pre code').map(e=>[e,e.textContent])
+const commands=all('pre code, #lifecycle code').map(e=>[e,e.textContent])
 q('#fill').onclick=()=>{
  const owner=q('#repoField').value.trim(),host=q('#hostField').value.trim().toLowerCase(),out=q("output")
  out.className='bad'
@@ -1182,4 +1453,17 @@ q('#fill').onclick=()=>{
  for(const [el,txt] of commands)el.textContent=txt.replaceAll('app.example.com',host).replaceAll('example-owner/example-app',owner)
  out.className='';out.textContent='Команды обновлены. Замени admin на свой логин SSH.'
 }
+</script><script class="scene-init">
+const scenes=all(".scenes button")
+function selectScene(selected){
+ for(const button of scenes){
+  const visible=button===selected
+  button.setAttribute("aria-pressed",String(visible))
+  document.getElementById(button.getAttribute("aria-controls")).hidden=!visible
+ }
+}
+for(const button of scenes)button.addEventListener("click",()=>selectScene(button))
+selectScene(scenes[0])
+q("#lifecycle").classList.add("scene-ready")
+active()
 </script></body></html>

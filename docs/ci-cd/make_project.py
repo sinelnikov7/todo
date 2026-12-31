@@ -33,7 +33,7 @@ def main():
         text = path.read_text(encoding="utf-8").replace("example-owner/example-app", args.repo)
         text = text.replace("app.example.com", domain)
         dest.write_text(text, encoding="utf-8", newline="\n")
-    print(f"Проект: {out}\nProduction: https://{domain}/\nPreview: https://release-001.{domain}/")
+    print(f"Проект: {out}\nProduction: https://{domain}/\nPreview (release-002): https://release-002.{domain}/")
 
 
 if __name__ == "__main__":
