@@ -51,13 +51,18 @@ p, .link { font-size: 15px; color: var(--muted); text-align: center; }
     --duration: 500ms;
     --slide: var(--duration) cubic-bezier(.52, 0, .24, 1);
     --settle: cubic-bezier(.2, .75, .2, 1);
-    --panel: clamp(204px, 31svh, 252px);
+    --panel: 224px;
     --scenery: calc(var(--panel) - 128px);
     --pan: 26px;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     overflow: clip;
     padding-bottom: var(--panel);
+}
+/* Unsupported units survive in custom properties and break every use of
+   --panel, including the space reserved for the banner. */
+@supports (height: 1svh) {
+    .auth-switch { --panel: clamp(204px, 31svh, 252px); }
 }
 
 /* The shared grid row takes the height of the taller form. The banner
@@ -116,6 +121,12 @@ p, .link { font-size: 15px; color: var(--muted); text-align: center; }
 .auth-switch form > :nth-child(3) { --delay: .06; }
 .auth-switch form > :nth-child(4) { --delay: .09; }
 .auth-switch form > .primary { --delay: .12; }
+/* Keep the inactive form out of hit testing and tab order without native inert. */
+.auth-switch form[inert] {
+    pointer-events: none;
+    visibility: hidden;
+    transition: visibility 0s .2s;
+}
 .auth-switch form[inert] > * {
     opacity: 0;
     transform: var(--offset);

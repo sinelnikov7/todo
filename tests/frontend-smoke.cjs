@@ -1,5 +1,5 @@
 // Run from the project root with node tests/frontend-smoke.cjs [Chromium executable] [window width].
-const {execFile} = require('node:child_process')
+const {execFile, execFileSync} = require('node:child_process')
 const fs = require('node:fs')
 const http = require('node:http')
 const path = require('node:path')
@@ -28,6 +28,32 @@ async function test() {
         const day = date => $('#render_day button[value="' + date + '"]')
         const dot = date => getComputedStyle(day(date), '::after')
         const mobile = matchMedia('(max-width: 820px)').matches
+        if (mobile) {
+            // Older mobile engines lack both small viewport units and native inert.
+            const frame = document.createElement('iframe')
+            frame.width = 420
+            frame.height = 798
+            frame.src = '/legacy-login'
+            const loaded = new Promise(resolve => { frame.onload = resolve })
+            document.body.append(frame)
+            await loaded
+            const auth = frame.contentDocument
+            function checkForm(id) {
+                const form = auth.getElementById(id)
+                assert(!form.hasAttribute('inert'), id + ' is active')
+                for (const field of form.querySelectorAll('input, .primary')) {
+                    const box = field.getBoundingClientRect()
+                    assert(auth.elementFromPoint(box.x + 12, box.y + box.height / 2) === field,
+                        id + ' field covered: ' + (field.name || 'submit'))
+                }
+            }
+            checkForm('login')
+            auth.getElementById('signUp').click()
+            checkForm('register')
+            auth.getElementById('signIn').click()
+            checkForm('login')
+            frame.remove()
+        }
         const staff = []
         window.fetch = async (url, {method, body, headers}) => {
             assert(headers['access-token'] === 'mock', 'token')
@@ -224,6 +250,15 @@ async function test() {
 }
 
 const server = http.createServer((req, res) => {
+    if (req.url === '/legacy-login') {
+        const html = execFileSync(process.env.PYTHON || 'python', ['-c',
+            "from jinja2 import Environment, FileSystemLoader; import sys; " +
+            "sys.stdout.buffer.write(Environment(loader=FileSystemLoader('templates')).get_template('login.html').render().encode())"
+        ], {encoding: 'utf8', windowsHide: true})
+        res.setHeader('Content-Type', 'text/html; charset=utf-8')
+        return res.end(html.replace('</head>', '<script>delete HTMLElement.prototype.inert</script>' +
+            '<style>* { transition: none !important }</style></head>'))
+    }
     if (req.url === '/') {
         const html = fs.readFileSync('templates/index.html', 'utf8')
             .replace(/{% if preview %}.*?{% endif %}/g, '')
@@ -235,6 +270,9 @@ const server = http.createServer((req, res) => {
     if (!/^\/static\/(js|css|img)\/[a-z_]+\.(js|css|svg)$/.test(pathname)) return res.writeHead(404).end()
     res.setHeader('Content-Type', pathname.endsWith('.js') ? 'text/javascript' :
         pathname.endsWith('.svg') ? 'image/svg+xml' : 'text/css')
+    if (pathname === '/static/css/login.css') {
+        return res.end(fs.readFileSync('.' + pathname, 'utf8').replaceAll('svh', 'unknownvh'))
+    }
     res.end(fs.readFileSync('.' + pathname))
 })
 server.listen(0, '127.0.0.1', () => {
