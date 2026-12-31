@@ -1,0 +1,88 @@
+name: Deploy Ship
+on:
+  workflow_call:
+    inputs:
+      branch:
+        required: true
+        type: string
+      revision:
+        required: true
+        type: string
+      stop:
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  deployments: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    concurrency: ship-deploy-${{ inputs.branch }}
+    env:
+      BRANCH: ${{ inputs.branch }}
+      SHA: ${{ inputs.revision }}
+      STOP: ${{ inputs.stop }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      # No source checkout or execution of branch code in a job with write access.
+      - name: Publish deployment request
+        id: deploy
+        run: |
+          set -euo pipefail
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
+          if [[ "$BRANCH" == main && "$STOP" == false ]]; then
+            url=https://app.example.com/
+            production=true
+          else
+            [[ "$BRANCH" =~ ^release-[0-9]{1,6}(\.[0-9]{1,6}){0,2}$ ]]
+            url="https://${BRANCH//./-}.app.example.com/"
+            production=false
+          fi
+          task=ship-deploy
+          if [[ "$STOP" == true ]]; then
+            task=ship-stop
+          else
+            [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$BRANCH" --jq .object.sha)" == "$SHA" ]]
+          fi
+          id=$(jq -n --arg ref "$SHA" --arg task "$task" --arg env "$BRANCH" --argjson prod "$production" \
+             '{ref:$ref,task:$task,environment:$env,production_environment:$prod,transient_environment:($prod|not),auto_merge:false,required_contexts:[]}' |
+             gh api -X POST "repos/$GITHUB_REPOSITORY/deployments" --input - --jq .id)
+          [[ "$id" =~ ^[0-9]+$ ]]
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "### [$BRANCH]($url) · $SHA" >> "$GITHUB_STEP_SUMMARY"
+          gh api -X POST "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" -f state=in_progress \
+            -f log_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --silent
+      - name: Verify live revision and PostgreSQL over HTTPS
+        env:
+          URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          set -euo pipefail
+          for attempt in {1..50}; do
+            if [[ "$STOP" == true ]]; then
+              if [[ "$(curl -s --max-time 5 -o /dev/null -w '%{http_code}' "https://app.example.com/$BRANCH/")" == 404 ]]; then exit 0; fi
+            elif curl -fs --max-time 5 "${URL}healthz" | jq -e --arg sha "$SHA" '.status=="ok" and .revision==$sha' >/dev/null; then
+              curl -fsS --max-time 10 "$URL" -o /dev/null
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::Timed out waiting for $BRANCH $SHA"
+          exit 1
+      - name: Record deployment result
+        if: always() && steps.deploy.outputs.id
+        env:
+          ID: ${{ steps.deploy.outputs.id }}
+          URL: ${{ steps.deploy.outputs.url }}
+          RESULT: ${{ job.status }}
+        run: |
+          state=failure
+          if [[ "$RESULT" == success ]]; then
+            state=success
+            if [[ "$STOP" == true ]]; then state=inactive; fi
+          fi
+          gh api -X POST "repos/$GITHUB_REPOSITORY/deployments/$ID/statuses" \
+            -f state="$state" -f environment_url="$URL" -f log_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --silent
