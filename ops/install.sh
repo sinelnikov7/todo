@@ -3,13 +3,14 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 test -x /opt/todo/venv/bin/python
-test -f /home/todo/.env
+test -f /var/lib/todo-config/.ssh/authorized_keys
 install -d -m 755 /opt/todo/releases /etc/nginx/todo /var/www/html/.well-known/acme-challenge
 install -d -m 700 /etc/todo /var/lib/todo-cd
 python3.10 -I preview_db.py
 install -m 644 todo-web@.service todo-cd.service todo-cd.timer /etc/systemd/system/
 install -m 644 todo-http.conf /etc/nginx/conf.d/todo-http.conf
 install -m 644 deploy.py /opt/todo/deploy.py
+install -m 644 runtime_config.py /opt/todo/runtime_config.py
 site=/etc/nginx/sites-available/todo
 if ! grep -Fq 'include /etc/nginx/todo/*.location;' "$site"; then
     grep -Fq 'proxy_pass http://localhost:8000;' "$site"

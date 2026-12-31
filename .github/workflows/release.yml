@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: todo-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  group: todo-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release-') }}
 
 jobs:
@@ -84,12 +84,11 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository &&
       startsWith(github.head_ref, 'release-')
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 32
     permissions:
       contents: write
       pull-requests: read
-    outputs:
-      revision: ${{ steps.merge.outputs.revision }}
+      actions: write
     steps:
       - name: Wait for the tested preview, then merge the exact PR head
         id: merge
@@ -117,29 +116,75 @@ jobs:
           [[ "$merged" =~ ^[0-9a-f]{40}$ ]]
           # A new base between the final check and merge must never be deployed untested.
           [[ "$(gh api "$repo/git/commits/$merged" --jq .tree.sha)" == "$tested" ]]
-          echo "revision=$merged" >> "$GITHUB_OUTPUT"
+          # A merge by GITHUB_TOKEN does not fire push. Start a fresh run on
+          # main so the PR job can never receive production environment secrets.
+          for attempt in {1..5}; do
+            if gh api -X POST "$repo/actions/workflows/release.yml/dispatches" -f ref=main --silent; then break; fi
+            if [[ "$attempt" == 5 ]]; then exit 1; fi
+            sleep 5
+          done
+          for attempt in {1..75}; do
+            if curl -fs --max-time 4 https://molo-todo.ru/healthz | jq -e --arg sha "$merged" '.status=="ok" and .revision==$sha' >/dev/null; then exit 0; fi
+            sleep 10
+          done
+          echo "::error::Merged, but production has not confirmed $merged"
+          exit 1
+
+  production-config:
+    needs: checks
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    environment: production
+    permissions: {}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Send runtime settings to the restricted receiver
+        env:
+          DEPLOY_KEY: ${{ secrets.TODO_CONFIG_KEY }}
+          KNOWN_HOSTS: ${{ secrets.TODO_KNOWN_HOSTS }}
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASS: ${{ secrets.DB_PASS }}
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_PORT: ${{ secrets.DB_PORT }}
+          DB_NAME: ${{ secrets.DB_NAME }}
+          SECRET: ${{ secrets.SECRET }}
+          EMAIL_SENDER: ${{ secrets.EMAIL_SENDER }}
+          EMAIL_PASSWORD: ${{ secrets.EMAIL_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -f "$dir/key" "$dir/hosts"; rmdir "$dir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$dir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$dir/hosts"
+          unset DEPLOY_KEY KNOWN_HOSTS
+          python3 -c '
+          import json, os
+          keys = "DB_USER DB_PASS DB_HOST DB_PORT DB_NAME SECRET EMAIL_SENDER EMAIL_PASSWORD".split()
+          settings = {key: os.environ[key] for key in keys}
+          if not all(settings.values()):
+              raise SystemExit("Missing production environment secrets")
+          print(json.dumps({"sha": os.environ["GITHUB_SHA"], "settings": settings}))
+          ' | ssh -T -i "$dir/key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 \
+                -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/hosts" todo-config@molo-todo.ru
 
   production:
-    needs: [checks, merge]
-    # The merge uses GITHUB_TOKEN and does not trigger a second push workflow.
-    if: >-
-      always() && !cancelled() && needs.checks.result == 'success' &&
-      (needs.merge.result == 'success' || (github.event_name != 'pull_request' && github.ref == 'refs/heads/main'))
+    needs: production-config
     permissions:
       deployments: write
       contents: read
     uses: ./.github/workflows/deploy.yml
     with:
       branch: main
-      revision: ${{ needs.merge.outputs.revision || github.sha }}
+      revision: ${{ github.sha }}
 
   stop-preview:
-    needs: [production, merge]
+    needs: merge
     if: >-
       always() && !cancelled() && github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       startsWith(github.head_ref, 'release-') &&
-      (github.event.action == 'closed' || (needs.merge.result == 'success' && needs.production.result == 'success'))
+      (github.event.action == 'closed' || needs.merge.result == 'success')
     permissions:
       deployments: write
       contents: read

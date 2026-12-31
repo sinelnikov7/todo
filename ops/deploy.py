@@ -229,7 +229,7 @@ def stop(branch, active):
 def deploy(branch, item, active):
     sha = item["sha"]
     old = active.get(branch)
-    if old and old["sha"] == sha:
+    if old and old["sha"] == sha and (branch != "main" or old["instance"] == f"web{item['id']}"):
         verify(f"https://{domain(branch)}/", sha)
         return
     if branch != "main" and not old and len(set(active) - {"main"}) >= MAX_PREVIEWS:
@@ -244,11 +244,8 @@ def deploy(branch, item, active):
     try:
         checkout(branch, sha, RELEASES / instance)
         if branch == "main":
-            keys = {"DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASS", "SECRET",
-                    "EMAIL_SENDER", "EMAIL_PASSWORD"}
-            lines = Path("/home/todo/.env").read_text().splitlines()
-            env = "".join(line + "\n" for line in lines if line.partition("=")[0].strip() in keys)
-            env += "TODO_PREVIEW=\n"
+            env = run("/usr/bin/python3.10", "-I", ROOT / "runtime_config.py", "--render", sha)
+            env += "\nTODO_PREVIEW=\n"
         else:
             env = prepare_preview(branch)
             dropin = Path("/etc/systemd/system") / f"{unit}.d"
@@ -270,6 +267,12 @@ def deploy(branch, item, active):
     record = {"instance": instance, "sha": sha, "port": port}
     write(STATE / f"{branch}.json", json.dumps(record))
     active[branch] = record
+    if branch == "main":
+        link = CONFIG / "production.env.next"
+        link.unlink(missing_ok=True)
+        link.symlink_to(f"{instance}.env")
+        link.replace(CONFIG / "production.env")
+        (Path("/var/lib/todo-config/inbox") / "pending.json").unlink(missing_ok=True)
     print(f"Serving {public} at {sha}", flush=True)
     if old:
         remove_instance(old["instance"])
